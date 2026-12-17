@@ -383,7 +383,7 @@ class Stubber:
                 )
                 # end with the __init__ method to make sure that the literals are defined
                 # Add __init__
-                s = indent + "    def __init__(self, *argv, **kwargs) -> None:\n"
+                s = indent + "    def __init__(self, *args, **kwargs) -> None:\n"
                 s += indent + "        ...\n\n"
                 fp.write(s)
             elif any(word in item_type_txt for word in ["method", "function", "closure"]):

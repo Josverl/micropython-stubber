@@ -88,10 +88,13 @@ def _is_unknown_params(params: str) -> bool:
         "",
         "...",
         "*args, **kwargs",
+        "*argv, **kwargs",
         "self",
         "self, *args, **kwargs",
+        "self, *argv, **kwargs",
         "cls",
         "cls, *args, **kwargs",
+        "cls, *argv, **kwargs",
     } or _is_inspect_placeholder_params(params)
 
 

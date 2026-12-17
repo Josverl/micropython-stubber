@@ -28,6 +28,9 @@ Likewise, empty or placeholder documentation parameters do not erase meaningful
 target parameters, even with `copy_params=True`. Decorate a source function or
 method with `@mp_available` to explicitly override it with an empty signature.
 Useful documentation parameters still replace target parameters when requested.
+Generated `*args, **kwargs` and `*argv, **kwargs` signatures are both placeholders,
+including on constructors. A documented no-argument signature can replace either;
+neither placeholder should overwrite meaningful target parameters.
 
 ### U-module aliases
 
@@ -35,6 +38,8 @@ U-module aliases explicitly re-export the public names of their canonical stubs.
 Declare imported public names using explicit re-exports, such as
 `from .core import run as run`. Documentation and merged-stub generation refresh
 aliases after enrichment, so the aliases include newly added canonical exports.
+Merged output is import-sorted and formatted after alias regeneration, so packages
+retain consistent import ordering even when canonical declaration order changes.
 
 (inherited-method-pruning)=
 ### Inherited method placeholders
