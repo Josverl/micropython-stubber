@@ -34,7 +34,7 @@ classifiers = [
     "Topic :: Software Development :: Build Tools",
 ]
 dependencies = [
-    "mpflash==1.29.0",
+    "mpflash>=1.29.4",
     "mpy-cross>=1.29.0",
     "mpremote==1.29.0",
     # stub transformation tools
@@ -136,7 +136,7 @@ include = ["src/stubber"]
 # Version bumping across source, package manifests and mip metadata.
 # Run with: uvx bump-my-version bump patch   (or: minor / major / prerelease)
 [tool.bumpversion]
-current_version = "1.29.1"
+current_version = "1.29.2"
 allow_dirty = true
 
 [[tool.bumpversion.files]]
