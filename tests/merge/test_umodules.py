@@ -5,10 +5,7 @@ from stubber.umodules import public_stub_names, write_umodule_stub
 def test_public_stub_names_uses_explicit_all(tmp_path):
     stub = tmp_path / "module.pyi"
     stub.write_text(
-        "__all__ = ['visible', '_explicit']\n"
-        "def visible() -> None: ...\n"
-        "def omitted() -> None: ...\n"
-        "_explicit: int\n",
+        "__all__ = ['visible', '_explicit']\ndef visible() -> None: ...\ndef omitted() -> None: ...\n_explicit: int\n",
         encoding="utf-8",
     )
 
@@ -50,8 +47,7 @@ def test_recreate_umodules_replaces_package_alias(monkeypatch, tmp_path):
 
     assert not old_alias.exists()
     assert (tmp_path / "uos.pyi").read_text(encoding="utf-8") == (
-        "# This umodule is a MicroPython reference to os\n"
-        "from os import stat as stat\n"
+        "# This umodule is a MicroPython reference to os\nfrom os import stat as stat\n"
     )
 
 
@@ -67,8 +63,7 @@ def test_recreate_umodules_uses_docstub_when_canonical_target_was_removed(monkey
     merge_config.recreate_umodules(target, source_folder=source)
 
     assert (target / "uos.pyi").read_text(encoding="utf-8") == (
-        "# This umodule is a MicroPython reference to os\n"
-        "from os import stat as stat\n"
+        "# This umodule is a MicroPython reference to os\nfrom os import stat as stat\n"
     )
 
 
@@ -81,6 +76,68 @@ def test_make_docstubs_writes_explicit_aliases(monkeypatch, tmp_path):
     stubs_from_docs.make_docstubs(tmp_path, "v1.29.0", "1.29.0", ".pyi", [], clean_rst=True)
 
     assert (tmp_path / "ubinascii.pyi").read_text(encoding="utf-8") == (
-        "# This umodule is a MicroPython reference to binascii\n"
-        "from binascii import hexlify as hexlify\n"
+        "# This umodule is a MicroPython reference to binascii\nfrom binascii import hexlify as hexlify\n"
     )
+
+
+def test_merged_aliases_include_enriched_reexports(monkeypatch, tmp_path):
+    from stubber.publish import merge_docstubs
+    from stubber.publish.merge_docstubs import copy_and_merge_docstubs
+
+    monkeypatch.setattr(merge_docstubs, "RM_MERGED", [])
+    firmware = tmp_path / "firmware"
+    firmware.mkdir()
+    (firmware / "asyncio.pyi").write_text("class Event: ...\n", encoding="utf-8")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "asyncio.pyi").write_text("from asyncio.core import run as run\n", encoding="utf-8")
+    monkeypatch.setattr(merge_config, "U_MODULES", ["asyncio"])
+    target = tmp_path / "merged"
+
+    def enrich(*, target_folder, **kwargs):
+        canonical = target_folder / "asyncio.pyi"
+        with canonical.open("a", encoding="utf-8") as stub:
+            stub.write("from asyncio.core import run as run\n")
+        return 1
+
+    monkeypatch.setattr(merge_docstubs, "enrich_folder", enrich)
+    copy_and_merge_docstubs(firmware, target, docs)
+
+    assert "from asyncio import run as run\n" in (target / "uasyncio.pyi").read_text(encoding="utf-8")
+
+
+def test_docstub_aliases_include_reference_reexports(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from click.testing import CliRunner
+    from stubber.commands import get_docstubs_cmd as command
+
+    destination = tmp_path / "stubs"
+    destination.mkdir()
+    reference = tmp_path / "reference/micropython/asyncio"
+    reference.mkdir(parents=True)
+    (reference / "__init__.pyi").write_text("from asyncio.core import run as run\n", encoding="utf-8")
+
+    def generate(rst_path, dst_path, *args, **kwargs):
+        package = dst_path / "asyncio"
+        package.mkdir(parents=True)
+        (package / "__init__.pyi").write_text("class Event: ...\n", encoding="utf-8")
+        write_umodule_stub(dst_path, "asyncio")
+
+    monkeypatch.setattr(
+        command,
+        "CONFIG",
+        SimpleNamespace(repo_path=tmp_path, mpy_path=tmp_path / "micropython", stub_path=destination),
+    )
+    monkeypatch.setattr(command.utils, "checkedout_version", lambda path: "v1.29.0")
+    monkeypatch.setattr(command.git, "get_local_tag", lambda *args, **kwargs: "v1.29.0")
+    monkeypatch.setattr(command, "generate_from_rst", generate)
+    monkeypatch.setattr(command, "copy_type_modules", lambda *args: None)
+    monkeypatch.setattr(command, "do_post_processing", lambda *args, **kwargs: None)
+    monkeypatch.setattr(merge_config, "U_MODULES", ["asyncio"])
+
+    result = CliRunner().invoke(command.cli_docstubs, ["--stub-path", str(destination), "--enrich"])
+
+    assert result.exit_code == 0, result.output
+    alias = destination / "micropython-v1_29_0-docstubs/uasyncio.pyi"
+    assert "from asyncio import run as run\n" in alias.read_text(encoding="utf-8")
