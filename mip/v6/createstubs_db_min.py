@@ -192,7 +192,7 @@ class Stubber:
 							L=L.strip().replace('"""',A4).replace(f,f+E+w)
 							if L:S.write(E+A7.format(L))
 					except R:pass
-				X.write_object_stub(S,U,'{0}.{1}'.format(obj_name,H),E+w,a+1);F=E+'    def __init__(self, *argv, **kwargs) -> None:\n';F+=E+'        ...\n\n';S.write(F)
+				X.write_object_stub(S,U,'{0}.{1}'.format(obj_name,H),E+w,a+1);F=E+'    def __init__(self, *args, **kwargs) -> None:\n';F+=E+'        ...\n\n';S.write(F)
 			elif any(A in T for A in[AA,A9,'closure']):
 				n=A8;A1=D
 				if a>0:A1=i
