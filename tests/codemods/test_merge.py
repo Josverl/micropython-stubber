@@ -184,7 +184,7 @@ def test_reader_class_bases_survive_enrichment(
     assert f"class {name}({expected_base}):" in result.code
 
 
-@pytest.mark.parametrize("source_params", ["", "*args, **kwargs"])
+@pytest.mark.parametrize("source_params", ["", "*args, **kwargs", "*argv, **kwargs"])
 def test_placeholder_parameters_preserve_existing_signature(tmp_path: Path, source_params: str):
     docstub = tmp_path / "source.pyi"
     docstub.write_text(
@@ -198,6 +198,20 @@ def test_placeholder_parameters_preserve_existing_signature(tmp_path: Path, sour
 
     assert signature in result.code
     assert "Documented predicate." in result.code
+
+
+@pytest.mark.parametrize("receiver", ["self", "cls"])
+@pytest.mark.parametrize("vararg", ["args", "argv"])
+def test_empty_documented_method_replaces_generated_variadic_params(tmp_path: Path, receiver: str, vararg: str):
+    docstub = tmp_path / "source.pyi"
+    signature = f"def __init__({receiver}) -> None:"
+    docstub.write_text(f"class BLE:\n    {signature} ...\n", encoding="utf-8")
+    tree = parse_module(f"class BLE:\n    def __init__({receiver}, *{vararg}, **kwargs) -> None: ...\n")
+
+    result = MergeCommand(CodemodContext(), docstub_file=docstub, copy_params=True).transform_module(tree)
+
+    assert signature in result.code
+    assert f"*{vararg}" not in result.code
 
 
 def test_mp_available_can_override_method_with_empty_signature(tmp_path: Path):
