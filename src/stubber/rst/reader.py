@@ -448,9 +448,12 @@ class RSTParser(RSTReader):
             log.warning(f"TODO: UPDATE EXISTING CLASS : {name}")
             class_def = self.output_dict[full_name]
         else:
-            parent = CHILD_PARENT_CLASS[name] if name in CHILD_PARENT_CLASS.keys() else ""
-            if parent == "" and (name.endswith("Error") or name.endswith("Exception") or name in {"GeneratorExit"}):
-                parent = "Exception"
+            parent = CHILD_PARENT_CLASS.get(name)
+            if parent is None:
+                parent = "Exception" if name.endswith(("Error", "Exception", "GeneratorExit")) else ""
+            elif parent == "":
+                # An explicit empty override clears bases; a missing entry leaves them unspecified.
+                parent = "object"
             class_def = ClassSourceDict(
                 f"class {name}({parent}):",
                 docstr=docstr,

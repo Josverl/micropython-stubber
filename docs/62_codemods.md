@@ -16,6 +16,19 @@ python -m libcst.tool list
  * add_comment.AddComment - Add comment(s) to each file
  * merge_docstub.MergeCommand - Merge the type-rich information from a doc-stub into a firmware stub
 
+### Preserving existing contracts
+
+A documentation class with no bases leaves the target's existing bases unchanged.
+ - A source class decorated with `@mp_available` can deliberately replace the target bases with no bases.
+ - An explicit source base replaces the target bases, including bases supplied through
+`CHILD_PARENT_CLASS` in the RST reader. 
+ - An explicit empty entry in that table emits `object` as the base to clear previous inheritance. 
+
+Likewise, empty or placeholder documentation parameters do not erase meaningful
+target parameters, even with `copy_params=True`. Decorate a source function or
+method with `@mp_available` to explicitly override it with an empty signature.
+Useful documentation parameters still replace target parameters when requested.
+
 (inherited-method-pruning)=
 ### Inherited method placeholders
 
