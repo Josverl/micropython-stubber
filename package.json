@@ -18,7 +18,7 @@
     ]
   ],
   "deps": [],
-  "version": "1.29.2",
+  "version": "1.29.3",
   "dependencies": {
     "playwright": "^1.62.0"
   }
