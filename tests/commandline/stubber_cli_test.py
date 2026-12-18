@@ -262,6 +262,7 @@ def test_cmd_get_docstubs_enrich(mocker: MockerFixture, tmp_path: Path):
     m_enrich = mocker.patch("stubber.commands.get_docstubs_cmd.enrich_folder", autospec=True)
     # from stubber.merge_config import copy_type_modules
     m_copy = mocker.patch("stubber.commands.get_docstubs_cmd.copy_type_modules", autospec=True)
+    m_recreate = mocker.patch("stubber.commands.get_docstubs_cmd.recreate_umodules", autospec=True)
     # from stubber.utils import do_post_processing
     m_post = mocker.patch("stubber.commands.get_docstubs_cmd.do_post_processing", autospec=True)
 
@@ -273,6 +274,7 @@ def test_cmd_get_docstubs_enrich(mocker: MockerFixture, tmp_path: Path):
     assert m_get_l_tag.call_count >= 1
     assert m_enrich.call_count == 1
     assert m_copy.call_count == 1
+    m_recreate.assert_called_once()
     assert m_post.call_count == 1
 
 
