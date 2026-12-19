@@ -1,3 +1,5 @@
+import pytest
+
 from stubber import merge_config, stubs_from_docs
 from stubber.umodules import public_stub_names, write_umodule_stub
 
@@ -10,6 +12,46 @@ def test_public_stub_names_uses_explicit_all(tmp_path):
     )
 
     assert public_stub_names(stub) == ["visible", "_explicit"]
+
+
+@pytest.mark.parametrize("all_value", ["exports", "[1, 'visible']"])
+def test_public_stub_names_falls_back_for_dynamic_or_non_string_all(tmp_path, all_value):
+    stub = tmp_path / "module.pyi"
+    stub.write_text(f"__all__ = {all_value}\ndef visible() -> None: ...\n_hidden: int\n", encoding="utf-8")
+
+    assert public_stub_names(stub) == ["visible"]
+
+
+def test_public_stub_names_collects_nested_declarations_and_deduplicates(tmp_path):
+    stub = tmp_path / "module.pyi"
+    stub.write_text(
+        "import os as os\nfrom typing import Any as Any\nfrom typing import *\n"
+        "left, (right, *rest) = 1, (2, [3])\nobj.field = 1\nitem: int\n"
+        "async def fetch() -> None: ...\nclass Thing: ...\n"
+        "if condition:\n    conditional: int\nelse:\n    alternative = 1\n"
+        "try:\n    attempted = 1\nexcept Error:\n    handled = 1\nelse:\n    succeeded = 1\nfinally:\n    completed = 1\n"
+        "match value:\n    case 1:\n        matched = 1\n"
+        "left: int\n",
+        encoding="utf-8",
+    )
+
+    assert public_stub_names(stub) == [
+        "os",
+        "Any",
+        "left",
+        "right",
+        "rest",
+        "item",
+        "fetch",
+        "Thing",
+        "conditional",
+        "alternative",
+        "attempted",
+        "succeeded",
+        "completed",
+        "handled",
+        "matched",
+    ]
 
 
 def test_write_umodule_stub_reexports_public_surface(tmp_path):
@@ -34,6 +76,18 @@ def test_write_umodule_stub_reexports_public_surface(tmp_path):
         "from time import time as time\n"
         "from time import Clock as Clock\n"
     )
+
+
+def test_write_umodule_stub_uses_package_stub_and_wildcard_fallback(tmp_path):
+    package = tmp_path / "json"
+    package.mkdir()
+    (package / "__init__.pyi").write_text("def loads(data: str) -> object: ...\n", encoding="utf-8")
+
+    target = write_umodule_stub(tmp_path, "json")
+
+    assert target.read_text(encoding="utf-8") == ("# This umodule is a MicroPython reference to json\nfrom json import loads as loads\n")
+    fallback = write_umodule_stub(tmp_path, "missing")
+    assert fallback.read_text(encoding="utf-8") == ("# This umodule is a MicroPython reference to missing\nfrom missing import *\n")
 
 
 def test_recreate_umodules_replaces_package_alias(monkeypatch, tmp_path):

@@ -13,6 +13,8 @@ def _public_name(name: str) -> bool:
 def _assigned_names(target: ast.expr) -> list[str]:
     if isinstance(target, ast.Name):
         return [target.id]
+    if isinstance(target, ast.Starred):
+        return _assigned_names(target.value)
     if isinstance(target, (ast.List, ast.Tuple)):
         return [name for item in target.elts for name in _assigned_names(item)]
     return []
