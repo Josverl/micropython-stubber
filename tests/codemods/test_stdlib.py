@@ -439,3 +439,82 @@ def test_typing_inserts_abstract_readinto_only_into_io_and_keeps_other_methods()
 def test_required_targets_fail_explicitly(transform, before, target):
     with pytest.raises(StdlibTransformError, match=target):
         transform(before)
+
+
+def test_starred_assignments_and_os_import_removal_preserve_valid_syntax():
+    assert collect_module_variables("head, *tail = values\nobj.item = 1\n") == {"head", "tail"}
+    assert suppress_unsupported("from . import path as _path, other\n", "os") == "from . import other\n"
+    assert suppress_unsupported("from . import path as _path\n", "os") == "\n"
+
+
+def test_platform_promotion_handles_negation_and_leading_comments():
+    before = "# platform comment\nif not (sys.platform == 'win32'):\n    @mp_available\n    def supported(): ...\n"
+    after = promote_platform_functions(before)
+    assert after.startswith("# platform comment\n@mp_available\n")
+    unchanged = "if sys.platform == 'win32' or sys.platform == 'darwin':\n    value = 1\n"
+    assert promote_platform_functions(unchanged) == unchanged
+    unchanged = "if sys.platform == 'win32':\n    value = 1\n"
+    assert promote_platform_functions(unchanged) == unchanged
+
+
+def test_ssl_requires_version_guards_unless_already_patched():
+    with pytest.raises(StdlibTransformError, match="version guards"):
+        patch_ssl("def create_default_context(): ...\n")
+    assert patch_ssl("def __mpy_has_no_create_default_context(): ...\n") == ("def __mpy_has_no_create_default_context(): ...\n")
+
+
+def test_all_rejects_shared_assignment_target():
+    with pytest.raises(StdlibTransformError, match="single name target"):
+        set_module_all("__all__, exports = [], []\n", ["public"])
+
+
+def test_builtin_conflicts_and_empty_marker_declarations():
+    with pytest.raises(StdlibTransformError, match="Conflicting builtins declaration"):
+        patch_builtins(BUILTINS + "def ptr(value: int) -> int: ...\n", DECLARATIONS)
+    with pytest.raises(StdlibTransformError, match="bytes.format"):
+        patch_builtins(
+            "class object: ...\nclass bytes:\n    def format(self, value: str) -> str: ...\n",
+            "# BEGIN: BUILTINS\n# END: BUILTINS\n",
+        )
+    with pytest.raises(StdlibTransformError, match="named declarations"):
+        patch_builtins(BUILTINS, "# BEGIN: BUILTINS\npass\n# END: BUILTINS\n")
+
+
+def test_io_rejects_incompatible_contracts_and_skips_nested_reexports():
+    with pytest.raises(StdlibTransformError, match="unexpected existing bases"):
+        patch_io("class StringIO(Other): ...\nclass BytesIO: ...\n")
+    with pytest.raises(StdlibTransformError, match="conflicting read"):
+        patch_io("class StringIO:\n    def read(self) -> str: ...\nclass BytesIO: ...\n")
+    source = (
+        "from _io import *\ndef nested():\n    from _io import StringIO as StringIO\nclass StringIO:\n    ...\nclass BytesIO:\n    ...\n"
+    )
+    result = patch_io(source)
+    assert "from _io import *" in result
+    assert "from _io import StringIO as StringIO" in result
+
+
+def test_typing_rejects_non_abstract_matching_readinto():
+    before = source("""
+        class IO:
+            def readinto(self: IO[bytes], buffer: WriteableBuffer, max_len: int = ..., /) -> int | None: ...
+            def readable(self) -> bool: ...
+    """)
+    with pytest.raises(StdlibTransformError, match="missing @abstractmethod"):
+        patch_typing(before)
+
+
+def test_ignore_rules_keep_multiline_annotations_and_unrelated_context_imports():
+    before = source("""
+        def f(value: Context | Other | None = None): ...
+        def g(
+            value: Context
+            | Other
+            | None = None,
+        ): ...
+        from .contextvars import Context
+        from contextvars import Other
+    """)
+    after = add_type_ignores(before, "asyncio/events")
+    assert after.count("# type: ignore") == 2
+    assert "from .contextvars import Context" in after
+    assert "from contextvars import Other" in after
