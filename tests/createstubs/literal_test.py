@@ -97,6 +97,6 @@ def test_literal_init_order(
 
     class_line = lines.index("class SoftSPI():")
     LSB_line = lines.index("    LSB: Final[int] = 1", class_line + 1)
-    init_line = lines.index("    def __init__(self, *argv, **kwargs) -> None:", class_line + 1)
+    first_method_line = next(i for i, line in enumerate(lines[class_line + 1 :], class_line + 1) if line.startswith("    def "))
 
-    assert class_line < LSB_line < init_line, "Literals MUST be listed before class methods"
+    assert class_line < LSB_line < first_method_line, "Literals MUST be listed before class methods"

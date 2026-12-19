@@ -1,4 +1,5 @@
 # sourcery skip: snake-case-functions
+import ast
 import difflib
 from pathlib import Path
 from typing import Any, Optional, Sequence
@@ -127,6 +128,101 @@ class Element:
         tree = MergeCommand(CodemodContext(), docstub_file=docstub).transform_module(tree)
 
     assert tree.code.count("@overload") == 3
+
+
+@pytest.mark.parametrize(
+    ("source_header", "expected_header"),
+    [
+        ("class Container:", "class Container(Generic[_T]):"),
+        ("class Container(NewBase):", "class Container(NewBase):"),
+        ("@mp_available()\nclass Container:", "class Container:"),
+        ("@_mpy.mp_available\nclass Container:", "class Container:"),
+    ],
+)
+def test_class_bases_require_information_or_explicit_override(tmp_path: Path, source_header: str, expected_header: str):
+    docstub = tmp_path / "source.pyi"
+    docstub.write_text(f'{source_header}\n    """Documented container."""\n    ...\n', encoding="utf-8")
+    tree = parse_module("class Container(Generic[_T]):\n    ...\n")
+
+    for _ in range(2):
+        tree = MergeCommand(CodemodContext(), docstub_file=docstub).transform_module(tree)
+
+    result_class = next(node for node in ast.parse(tree.code).body if isinstance(node, ast.ClassDef))
+    expected_class = ast.parse(f"{expected_header}\n    ...\n").body[0]
+    assert isinstance(expected_class, ast.ClassDef)
+    assert [ast.dump(base) for base in result_class.bases] == [ast.dump(base) for base in expected_class.bases]
+    assert "Documented container." in tree.code
+    if expected_header == "class Container:":
+        assert "class Container(Generic[_T]):" not in tree.code
+
+
+@pytest.mark.parametrize(
+    ("name", "target_base", "parent_override", "expected_base"),
+    [
+        ("dict", "MutableMapping[_KT, _VT]", None, "MutableMapping[_KT, _VT]"),
+        ("list", "MutableSequence[_T]", None, "MutableSequence[_T]"),
+        ("SoftSPI", "OldBase", None, "SPI"),
+        ("CustomError", "OldBase", "", "object"),
+    ],
+)
+def test_reader_class_bases_survive_enrichment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, target_base: str, parent_override: str | None, expected_base: str
+):
+    from stubber.rst.lookup import CHILD_PARENT_CLASS
+    from stubber.rst.reader import RSTWriter
+
+    if parent_override is not None:
+        monkeypatch.setitem(CHILD_PARENT_CLASS, name, parent_override)
+    reader = RSTWriter()
+    reader.create_update_class(name, "", ["Documented class."])
+    docstub = tmp_path / "source.pyi"
+    docstub.write_text(str(reader.output_dict), encoding="utf-8")
+    tree = parse_module(f"class {name}({target_base}): ...\n")
+
+    result = MergeCommand(CodemodContext(), docstub_file=docstub).transform_module(tree)
+
+    assert f"class {name}({expected_base}):" in result.code
+
+
+@pytest.mark.parametrize("source_params", ["", "*args, **kwargs", "*argv, **kwargs"])
+def test_placeholder_parameters_preserve_existing_signature(tmp_path: Path, source_params: str):
+    docstub = tmp_path / "source.pyi"
+    docstub.write_text(
+        f'def predicate({source_params}) -> bool:\n    """Documented predicate."""\n    ...\n',
+        encoding="utf-8",
+    )
+    signature = "def predicate(obj: object, name: str, /) -> bool:"
+    tree = parse_module(f"{signature} ...\n")
+
+    result = MergeCommand(CodemodContext(), docstub_file=docstub, copy_params=True).transform_module(tree)
+
+    assert signature in result.code
+    assert "Documented predicate." in result.code
+
+
+@pytest.mark.parametrize("receiver", ["self", "cls"])
+@pytest.mark.parametrize("vararg", ["args", "argv"])
+def test_empty_documented_method_replaces_generated_variadic_params(tmp_path: Path, receiver: str, vararg: str):
+    docstub = tmp_path / "source.pyi"
+    signature = f"def __init__({receiver}) -> None:"
+    docstub.write_text(f"class BLE:\n    {signature} ...\n", encoding="utf-8")
+    tree = parse_module(f"class BLE:\n    def __init__({receiver}, *{vararg}, **kwargs) -> None: ...\n")
+
+    result = MergeCommand(CodemodContext(), docstub_file=docstub, copy_params=True).transform_module(tree)
+
+    assert signature in result.code
+    assert f"*{vararg}" not in result.code
+
+
+def test_mp_available_can_override_method_with_empty_signature(tmp_path: Path):
+    docstub = tmp_path / "source.pyi"
+    docstub.write_text("class Worker:\n    @mp_available()\n    def run(self) -> None: ...\n", encoding="utf-8")
+    tree = parse_module("class Worker:\n    def run(self, value: int) -> None: ...\n")
+
+    result = MergeCommand(CodemodContext(), docstub_file=docstub, copy_params=True).transform_module(tree)
+
+    assert "def run(self) -> None:" in result.code
+    assert "value: int" not in result.code
 
 
 def print_diff(before: str, after: str):
