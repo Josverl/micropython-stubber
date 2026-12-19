@@ -222,7 +222,7 @@ def copy_and_merge_docstubs(fw_path: Path, dest_path: Path, docstub_path: Path, 
     )
 
     refactor_rp2_module(dest_path)
-    recreate_umodules(dest_path, source_folder=docstub_path)
+    recreate_umodules(dest_path)
     if format_stubs(dest_path) != 0:
         raise RuntimeError(f"Formatting merged stubs failed: {dest_path}")
 
