@@ -59,15 +59,15 @@ def _builtin_default(annotation: cst.BaseExpression, default: cst.BaseExpression
 
 
 def _ignored(whitespace: cst.TrailingWhitespace) -> cst.TrailingWhitespace:
-    """Append the legacy broad ignore while retaining an existing comment.
+    """Place the broad ignore first while retaining any existing comment.
 
-    An existing code-specific ignore is not equivalent to a broad one. Preserve
-    it and append the broad suppression, but do not append it again on reruns.
+    An existing code-specific ignore does not replace a broad suppression.
+    Keep the broad directive first so type checkers recognize it on reruns.
     """
     old = whitespace.comment.value if whitespace.comment is not None else ""
-    if old.rstrip().endswith("# type: ignore"):
+    if old == "# type: ignore" or old.startswith(("# type: ignore ", "# type: ignore\t")):
         return whitespace
-    comment = f"{old}  # type: ignore" if old else "# type: ignore"
+    comment = f"# type: ignore  {old}" if old else "# type: ignore"
     return whitespace.with_changes(whitespace=cst.SimpleWhitespace("  "), comment=cst.Comment(comment))
 
 

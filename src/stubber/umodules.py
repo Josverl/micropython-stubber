@@ -91,6 +91,12 @@ def write_umodule_stub(target_folder: Path, module_name: str, *, source_folder: 
         log.warning(f"Canonical stub for {module_name} not found in {target_folder}; using a wildcard alias")
         lines.append(f"from {module_name} import *")
     else:
+        tree = ast.parse(canonical.read_text(encoding="utf-8"), filename=str(canonical))
+        if _static_all(tree.body) is None and any(
+            isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names) for node in ast.walk(tree)
+        ):
+            # Names pulled in through wildcard imports cannot be enumerated statically.
+            lines.append(f"from {module_name} import *")
         lines.extend(f"from {module_name} import {name} as {name}" for name in public_stub_names(canonical))
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return target

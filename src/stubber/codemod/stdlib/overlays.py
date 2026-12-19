@@ -36,7 +36,7 @@ def patch_sys_implementation(source: str) -> str:
     replacement = cst.parse_statement(
         "class _implementation:\n"
         "    name: str\n"
-        "    version: tuple[int, int, int, str]\n"
+        "    version: tuple[int, int, int] | tuple[int, int, int, str]\n"
         "    _machine: str\n"
         "    _mpy: int\n"
         "    _build: str\n"
@@ -164,7 +164,7 @@ def patch_io(source: str) -> str:
     module = cst.parse_module(source)
     for name, result, parameter in (("StringIO", "str", "s: str"), ("BytesIO", "bytes", "b: AnyReadableBuf")):
         target = _unique(_module_classes(module, name), f"io.{name} class")
-        if target.bases and tuple(_name(base.value) for base in target.bases) != ("IOBase_mp",):
+        if target.bases and tuple(_name(base.value) for base in target.bases) not in {("IO",), ("IOBase",), ("IOBase_mp",)}:
             raise StdlibTransformError(f"io.{name}: unexpected existing bases")
         expected = cst.parse_module(
             f"def getvalue(self) -> {result}: ...\n"
@@ -185,10 +185,14 @@ def patch_io(source: str) -> str:
             ):
                 raise StdlibTransformError(f"io.{name}: conflicting {method.name.value} method")
         assert isinstance(target.body, cst.IndentedBlock)
+        insert_at = 1 if target.get_docstring() is not None else 0
         module = _replace(
             module,
             target,
-            target.with_changes(bases=[cst.Arg(cst.Name("IOBase_mp"))], body=target.body.with_changes(body=[*missing, *body])),
+            target.with_changes(
+                bases=[cst.Arg(cst.Name("IOBase_mp"))],
+                body=target.body.with_changes(body=[*body[:insert_at], *missing, *body[insert_at:]]),
+            ),
         )
 
     class RemoveReexports(cst.CSTTransformer):
