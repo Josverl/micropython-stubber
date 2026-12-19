@@ -473,7 +473,7 @@ class Builder(VersionedPackage):
                 destination = package_stub_destination(relative_path)
                 target = Path(self.package_path) / destination
                 previous_source = self._copied_stub_sources.get(destination)
-                if target.exists() and previous_source != relative_path:
+                if previous_source is not None and previous_source != relative_path:
                     raise FileExistsError(
                         f"Cannot copy stub {item}: install target {target} already exists"
                         + (f" from source path {previous_source}" if previous_source is not None else "")
