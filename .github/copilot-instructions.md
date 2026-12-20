@@ -153,7 +153,7 @@ WARNING | Could not read stable/preview versions from git: Object of type bytes 
 
 ### Build and Runtime Environment
 - **uv required**: All commands must be run with the `uv run` prefix
-- **Python version**: Requires Python 3.10+ (configured in pyproject.toml)
+- **Python version**: Requires Python 3.11.5+ (configured in pyproject.toml)
 - **Virtual environment**: uv automatically manages the `.venv` virtual environment
 - **Directory context**: Some commands are sensitive to working directory
 
