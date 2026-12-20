@@ -26,6 +26,9 @@ on:
             - "**/pyproject.toml"
             - "**/uv.lock"
 
+permissions:
+    contents: read
+
 env:
     PYTHONIOENCODING: utf-8
     # fix:  DeprecationWarning: Jupyter is migrating its paths to use standard platformdirs
