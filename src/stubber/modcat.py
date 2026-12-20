@@ -26,7 +26,7 @@ STDLIB_ONLY_MODULES = [
     # Experiment
     "json",
     "struct",
-    # "socket", # should be ins tdlib - but is only available on networked boards
+    # "socket", # should be in stdlib - but is only available on networked boards
     # time # should be in stdlib - but has implementation differences per port)
 ]
 """Modules that should only be in stdlib, and not in the individual packages"""
