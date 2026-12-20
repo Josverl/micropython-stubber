@@ -194,10 +194,9 @@ def test_ignores_do_not_match_strings_and_preserve_existing_directives():
     assert after.count("# type: ignore") == 3
     assert "# def inactive(x: int = -1): ...\n" in after
     assert "# noqa: PYI021" in after
-    assert "# type: ignore[arg-type]  # noqa" in after
     assert "x: int = -1,  # type: ignore\n" in after
     assert ") -> None: ...  # noqa: PYI021\n" in after
-    assert "# type: ignore[arg-type]  # noqa  # type: ignore" in after
+    assert "def existing(x: bool = False): ...  # type: ignore  # type: ignore[arg-type]  # noqa\n" in after
     assert add_type_ignores(after, "builtins") == after
     parsed(after)
 
@@ -249,7 +248,7 @@ def test_collections_bare_typevar_requires_parameter_comma_or_exact_return():
     assert "def returns() -> _VT: ...  # type: ignore\n" in after
     assert "def union_return() -> _VT | None: ...\n" in after
     assert "def defaulted(key: _KT = ...) -> None: ...\n" in after
-    assert "**kwargs: _VT,  # pyright: ignore[reportInvalidTypeVarUse]  # type: ignore\n" in after
+    assert "**kwargs: _VT,  # type: ignore  # pyright: ignore[reportInvalidTypeVarUse]\n" in after
     assert ") -> None: ...\n" in after
     assert add_type_ignores(after, "collections") == after
 
