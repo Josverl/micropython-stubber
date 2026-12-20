@@ -23,6 +23,7 @@ import keyring
 import tenacity
 from keyring.errors import KeyringError
 from libcst import ParserSyntaxError
+from libcst.helpers import get_full_name_for_node
 from mpflash.basicgit import get_git_describe
 
 from stubber.publish.helpers import get_module_docstring
@@ -39,7 +40,7 @@ from mpflash.logger import log
 from mpflash.versions import SET_PREVIEW, V_PREVIEW, clean_version
 from packaging.version import Version, parse
 
-from stubber.modcat import COMPLEMENTARY_FROZEN_MODULES, STDLIB_UMODULES, STUBS_COPY_FILTER
+from stubber.modcat import COMPLEMENTARY_FROZEN_MODULES, STDLIB_UMODULES, STUBS_COPY_FILTER, package_stub_destination
 from stubber.publish.bump import bump_version
 from stubber.publish.defaults import GENERIC_U, default_board
 from stubber.publish.enums import PackageType, StubSource
@@ -48,6 +49,19 @@ from stubber.utils.config import CONFIG
 
 Status = NewType("Status", Dict[str, Union[str, None]])
 StubSources = List[Tuple[StubSource, Path]]
+
+
+class _RemoveLegacySocketImport(cst.CSTTransformer):
+    """Remove only the obsolete wildcard, leaving the enriched declarations intact."""
+
+    def leave_ImportFrom(self, original_node: cst.ImportFrom, updated_node: cst.ImportFrom) -> cst.ImportFrom | cst.RemovalSentinel:
+        if (
+            not original_node.relative
+            and isinstance(original_node.names, cst.ImportStar)
+            and get_full_name_for_node(original_node.module) == "stdlib.socket"
+        ):
+            return cst.RemoveFromParent()
+        return updated_node
 
 
 def get_top_level_names(source: str) -> Set[str]:
@@ -313,6 +327,7 @@ class Builder(VersionedPackage):
         """Hash of all the files in the package"""
         self.stub_hash = None  # intial hash
         """Hash of all .pyi files"""
+        self._copied_stub_sources: Dict[Path, Path] = {}
 
     @property
     def package_path(self) -> Path:
@@ -398,6 +413,7 @@ class Builder(VersionedPackage):
          - 3 - remove *.py files from the package folder
         """
         try:
+            self._copied_stub_sources.clear()
             # Check if all stub source folders exist
             for stub_type, src_path in self.stub_sources:
                 if not (CONFIG.stub_path / src_path).exists():
@@ -410,6 +426,8 @@ class Builder(VersionedPackage):
                 try:
                     log.debug(f"Copy {stub_type:<20} from {src_path}")
                     self.copy_folder(stub_type, src_path)
+                except FileExistsError:
+                    raise
                 except OSError as e:
                     if stub_type != StubSource.FROZEN:
                         raise FileNotFoundError(f"Could not find stub source folder {src_path}") from e
@@ -465,9 +483,22 @@ class Builder(VersionedPackage):
                     log.trace(f"Skipping {item.name}")
                     continue
 
-                target = Path(self.package_path) / item.relative_to(CONFIG.stub_path / src_path)
+                relative_path = item.relative_to(CONFIG.stub_path / src_path)
+                destination = package_stub_destination(relative_path)
+                target = Path(self.package_path) / destination
+                previous_source = self._copied_stub_sources.get(destination)
+                if previous_source is not None and previous_source != relative_path:
+                    raise FileExistsError(
+                        f"Cannot copy stub {item}: install target {target} already exists"
+                        + (f" from source path {previous_source}" if previous_source is not None else "")
+                    )
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(item.read_bytes())
+                contents = item.read_bytes()
+                # The shared stdlib no longer ships socket; after relocation, the legacy import points back to this stub.
+                if destination != relative_path and relative_path in (Path("socket.pyi"), Path("socket/__init__.pyi")):
+                    contents = cst.parse_module(contents).visit(_RemoveLegacySocketImport()).bytes
+                target.write_bytes(contents)
+                self._copied_stub_sources[destination] = relative_path
                 log.trace(f"Copied {item} to {target}")
 
     def update_package_files(self) -> None:

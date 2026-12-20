@@ -16,6 +16,38 @@ python -m libcst.tool list
  * add_comment.AddComment - Add comment(s) to each file
  * merge_docstub.MergeCommand - Merge the type-rich information from a doc-stub into a firmware stub
 
+### Preserving existing contracts
+
+A documentation class with no bases leaves the target's existing bases unchanged.
+ - A source class decorated with `@mp_available` can deliberately replace the target bases with no bases.
+ - An explicit source base replaces the target bases, including bases supplied through
+`CHILD_PARENT_CLASS` in the RST reader. 
+ - An explicit empty entry in that table emits `object` as the base to clear previous inheritance. 
+
+Likewise, empty or placeholder documentation parameters do not erase meaningful
+target parameters, even with `copy_params=True`. Decorate a source function or
+method with `@mp_available` to explicitly override it with an empty signature.
+Useful documentation parameters still replace target parameters when requested.
+Generated `*args, **kwargs` and `*argv, **kwargs` signatures are both placeholders,
+including on constructors. A documented no-argument signature can replace either;
+neither placeholder should overwrite meaningful target parameters.
+
+### Socket stub packaging
+
+When packaging a port's socket stub under `stdlib/`, the publisher removes the
+legacy `from stdlib.socket import *` import. The shared MicroPython stdlib no
+longer ships a base socket stub, and the import would point back to the port's
+own stub after relocation. The enriched MicroPython declarations are preserved.
+
+### U-module aliases
+
+U-module aliases explicitly re-export the public names of their canonical stubs.
+Declare imported public names using explicit re-exports, such as
+`from .core import run as run`. Documentation and merged-stub generation refresh
+aliases after enrichment, so the aliases include newly added canonical exports.
+Merged output is import-sorted and formatted after alias regeneration, so packages
+retain consistent import ordering even when canonical declaration order changes.
+
 (inherited-method-pruning)=
 ### Inherited method placeholders
 

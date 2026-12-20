@@ -88,10 +88,13 @@ def _is_unknown_params(params: str) -> bool:
         "",
         "...",
         "*args, **kwargs",
+        "*argv, **kwargs",
         "self",
         "self, *args, **kwargs",
+        "self, *argv, **kwargs",
         "cls",
         "cls, *args, **kwargs",
+        "cls, *argv, **kwargs",
     } or _is_inspect_placeholder_params(params)
 
 
@@ -877,7 +880,7 @@ class MergeCommand(VisitorBasedCodemodCommand):
         updated_node = update_def_docstr(updated_node, doc_stub.docstr_node)
         # Sometimes the firmware stubs and the doc stubs have different types : FunctionDef / ClassDef
         # we need to be careful not to copy over all the annotations if the types are different
-        if doc_stub.def_type == "classdef":
+        if isinstance(doc_stub.def_node, cst.ClassDef):
             # Same type, we can copy over all the annotations
             # combine the decorators from the doc-stub and the firmware stub, deduplicating @mp_available
             new_decorators = []
@@ -890,9 +893,10 @@ class MergeCommand(VisitorBasedCodemodCommand):
                         continue
                     new_decorators.append(dec)
 
+            override_bases = bool(doc_stub.def_node.bases) or any(is_mp_available_decorator(dec) for dec in doc_stub.decorators)
             updated_node = updated_node.with_changes(
                 decorators=new_decorators,
-                bases=doc_stub.def_node.bases,  # type: ignore
+                bases=doc_stub.def_node.bases if override_bases else updated_node.bases,
             )
         # else:
         # Different type: ClassDef != FuncDef ,
@@ -1019,13 +1023,9 @@ class MergeCommand(VisitorBasedCodemodCommand):
         if doc_stub.def_type == "funcdef":
             # Same type, we can copy over the annotations
             # params that should  not be overwritten by the doc-stub ?
-            if self.copy_params:
-                # we are copying rich type definitions, just assume they are better than what is currently
-                # in the destination stub
-                overwrite_params = True
-            else:
-                params_txt = _code(original_node.params)
-                overwrite_params = _is_unknown_params(params_txt)
+            overwrite_params = _is_unknown_params(_code(original_node.params))
+            if self.copy_params and doc_stub.params is not None:
+                overwrite_params = overwrite_params or not _is_unknown_params(_code(doc_stub.params))
 
             # return that should not be overwritten by the doc-stub ?
             # copy_returns=True explicitly prefers source return annotations.

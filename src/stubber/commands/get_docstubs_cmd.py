@@ -14,7 +14,7 @@ from packaging.version import Version
 import stubber.utils as utils
 from stubber.codemod.enrich import enrich_folder
 from stubber.commands.cli import stubber_cli
-from stubber.merge_config import copy_type_modules
+from stubber.merge_config import copy_type_modules, recreate_umodules
 from stubber.modcat import CP_REFERENCE_TO_DOCSTUB
 from stubber.stubs_from_docs import generate_from_rst
 from stubber.utils import do_post_processing
@@ -167,6 +167,7 @@ def cli_docstubs(
                 copy_returns=True,
             )
             copy_type_modules(reference_path, dst_path, CP_REFERENCE_TO_DOCSTUB)
+            recreate_umodules(dst_path)
             log.info("::group:: start post processing of retrieved stubs")
             # do not run stubgen
             do_post_processing([dst_path], stubgen=False, format=format, autoflake=autoflake)

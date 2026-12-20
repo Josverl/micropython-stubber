@@ -14,6 +14,7 @@ from stubber.publish.candidates import board_candidates, filter_list, frozen_can
 from stubber.publish.defaults import GENERIC, GENERIC_L, default_board
 from stubber.publish.pathnames import get_base, get_board_path, get_merged_path, get_frozen_board_path
 from stubber.utils.config import CONFIG
+from stubber.utils.post import format_stubs
 from stubber.modcat import CP_REFERENCE_TO_DOCSTUB
 
 PYSCRIPT_TOP_LEVEL_MODULES = {"_pyscript.pyi", "polyscript.pyi"}
@@ -211,9 +212,6 @@ def copy_and_merge_docstubs(fw_path: Path, dest_path: Path, docstub_path: Path, 
 
     # remove unwanted modules
     remove_modules(dest_path, RM_MERGED)
-    # fixup the umodules
-    recreate_umodules(dest_path)
-
     # 2 - Enrich the firmware stubs with the document stubs
     result = enrich_folder(
         source_folder=docstub_path,
@@ -224,6 +222,9 @@ def copy_and_merge_docstubs(fw_path: Path, dest_path: Path, docstub_path: Path, 
     )
 
     refactor_rp2_module(dest_path)
+    recreate_umodules(dest_path)
+    if format_stubs(dest_path) != 0:
+        raise RuntimeError(f"Formatting merged stubs failed: {dest_path}")
 
     # copy the docstubs manifest.json file to the package folder
     if (docstub_path / "modules.json").exists():
