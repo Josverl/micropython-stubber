@@ -26,6 +26,9 @@ on:
             - "**/pyproject.toml"
             - "**/uv.lock"
 
+permissions:
+    contents: read
+
 env:
     PYTHONIOENCODING: utf-8
     # fix:  DeprecationWarning: Jupyter is migrating its paths to use standard platformdirs
@@ -48,7 +51,7 @@ jobs:
             fail-fast: false
             matrix:
                 os: [ubuntu-latest, windows-latest] # , macos-latest ( most expensive)
-                python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+                python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
         steps:
             - name: Checkout repository

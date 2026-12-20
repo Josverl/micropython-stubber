@@ -18,7 +18,7 @@ description = "Tooling to create and maintain stubs for MicroPython"
 authors = [{ name = "Jos Verlinde", email = "jos_verlinde@hotmail.com" }]
 license = "MIT"
 readme = "readme.md"
-requires-python = ">=3.10,<4.0"
+requires-python = ">=3.11.5,<4.0"
 keywords = [
     "MicroPython",
     "stubs",
@@ -34,9 +34,9 @@ classifiers = [
     "Topic :: Software Development :: Build Tools",
 ]
 dependencies = [
-    "mpflash>=1.29.4",
+    "mpflash>=1.29.4,<1.31",
     "mpy-cross>=1.29.0",
-    "mpremote==1.29.0",
+    "mpremote>=1.30.0rc0.post101,<1.31",
     # stub transformation tools
     "libcst>=1.1.0,<2.0.0",
     "autoflake>=1.7,<3.0",
@@ -61,7 +61,6 @@ dependencies = [
     "pypi-simple>=1.0.0,<2.0.0",
     "rich-click>=1.8.3,<2.0.0",
     "tenacity>=9.0.0,<10.0.0",
-    "tomli>=2.0.1,<3.0.0; python_version < '3.11'",
     "tomli-w>=1.0.0,<2.0.0",
     "typed-config>=1.3.0,<2.0.0",
     "urllib3>=2.2.2,<3.0.0",
@@ -219,7 +218,7 @@ reportUndefinedVariable = "warning"               # "_WHO_AM_I_REG" is not defin
 reportOptionalCall = "information"                #  Object of type "None" cannot be called
 reportInvalidStringEscapeSequence = "information"
 reportUnboundVariable = "information"
-ReportSelfClsParameterName = "information"
+reportSelfClsParameterName = "information"
 reportOptionalSubscript = "information"
 reportCallInDefaultInitializer = "error"
 # reportAssignmentType = "warning"
@@ -228,7 +227,6 @@ reportMissingTypeStubs = "none"
 reportOptionalMemberAccess = "none"      # "read" is not a known member of "None" - occurs often in frozen code
 reportWildcardImportFromLibrary = "none"
 reportUnknownArgumentType = "none"
-reportSelfClsParameterName = "none"
 reportMissingModuleSource = "none"
 reportUnknownParameterType = "none"
 reportMissingTypeArgument = "none"
@@ -459,3 +457,6 @@ exclude = [
     "scratch", 
     "src/stubber/codemod/_partials"
 ]
+
+[tool.uv]
+constraint-dependencies = ["soupsieve>=4.0", "tornado>=6.6.1"]

@@ -19,7 +19,7 @@ Three complementary stub types are combined to give the best coverage:
 
 ## Prerequisites
 
-* Python 3.9 or newer installed on your PC.
+* Python 3.11.5 or newer installed on your PC.
 * Git installed (needed to clone the MicroPython source tree).
 * A MicroPython board connected to your PC, flashed with a recent **stable** or **preview** release.
 * A working directory — for example `~/my-stubs`.
