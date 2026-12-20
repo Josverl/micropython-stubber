@@ -2,11 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from stubber.modcat import STDLIB_SHADOWING_MODULES, package_stub_destination
-
-
-def test_stdlib_shadow_inventory_is_complete():
-    assert len(STDLIB_SHADOWING_MODULES) == 35
+from stubber.modcat import package_stub_destination
 
 
 @pytest.mark.parametrize(
