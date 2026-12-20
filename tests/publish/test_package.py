@@ -228,6 +228,25 @@ def test_stdlib_shadowing_stubs_use_canonical_layout(tmp_path, pytestconfig, moc
     }
 
 
+@pytest.mark.parametrize("socket_path", ["socket.pyi", "socket/__init__.pyi"])
+def test_relocated_socket_preserves_exports_without_self_import(tmp_path, pytestconfig, mocker, socket_path):
+    source = Path("merged")
+    package = create_synthetic_package(tmp_path, pytestconfig, mocker, [(StubSource.MERGED, source)])
+    source_path = tmp_path / "stubs" / source
+    socket_stub = source_path / socket_path
+    socket_stub.parent.mkdir(parents=True)
+    exports = b"from typing import Final\n\nSO_REUSEADDR: Final[int] = 4\n\nclass socket:\n    def read(self, size: int) -> bytes: ...\n"
+    legacy_import = b"from stdlib.socket import *  # type: ignore\n"
+    socket_stub.write_bytes(legacy_import + exports)
+    (source_path / "usocket.pyi").write_bytes(b"from socket import *\n")
+
+    package.copy_stubs()
+
+    assert (package.package_path / "stdlib" / socket_path).read_bytes() == exports
+    assert (package.package_path / "usocket.pyi").read_bytes() == b"from socket import *\n"
+    assert socket_stub.read_bytes() == legacy_import + exports
+
+
 def test_stdlib_shadowing_collision_is_actionable(tmp_path, pytestconfig, mocker):
     merged = Path("merged")
     core = Path("core")

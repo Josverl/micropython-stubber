@@ -23,6 +23,7 @@ import keyring
 import tenacity
 from keyring.errors import KeyringError
 from libcst import ParserSyntaxError
+from libcst.helpers import get_full_name_for_node
 from mpflash.basicgit import get_git_describe
 
 from stubber.publish.helpers import get_module_docstring
@@ -48,6 +49,19 @@ from stubber.utils.config import CONFIG
 
 Status = NewType("Status", Dict[str, Union[str, None]])
 StubSources = List[Tuple[StubSource, Path]]
+
+
+class _RemoveLegacySocketImport(cst.CSTTransformer):
+    """Remove only the obsolete wildcard, leaving the enriched declarations intact."""
+
+    def leave_ImportFrom(self, original_node: cst.ImportFrom, updated_node: cst.ImportFrom) -> cst.ImportFrom | cst.RemovalSentinel:
+        if (
+            not original_node.relative
+            and isinstance(original_node.names, cst.ImportStar)
+            and get_full_name_for_node(original_node.module) == "stdlib.socket"
+        ):
+            return cst.RemoveFromParent()
+        return updated_node
 
 
 def get_top_level_names(source: str) -> Set[str]:
@@ -479,7 +493,11 @@ class Builder(VersionedPackage):
                         + (f" from source path {previous_source}" if previous_source is not None else "")
                     )
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(item.read_bytes())
+                contents = item.read_bytes()
+                # The shared stdlib no longer ships socket; after relocation, the legacy import points back to this stub.
+                if destination != relative_path and relative_path in (Path("socket.pyi"), Path("socket/__init__.pyi")):
+                    contents = cst.parse_module(contents).visit(_RemoveLegacySocketImport()).bytes
+                target.write_bytes(contents)
                 self._copied_stub_sources[destination] = relative_path
                 log.trace(f"Copied {item} to {target}")
 
