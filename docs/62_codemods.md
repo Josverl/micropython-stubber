@@ -32,6 +32,13 @@ Generated `*args, **kwargs` and `*argv, **kwargs` signatures are both placeholde
 including on constructors. A documented no-argument signature can replace either;
 neither placeholder should overwrite meaningful target parameters.
 
+### Socket stub packaging
+
+When packaging a port's socket stub under `stdlib/`, the publisher removes the
+legacy `from stdlib.socket import *` import. The shared MicroPython stdlib no
+longer ships a base socket stub, and the import would point back to the port's
+own stub after relocation. The enriched MicroPython declarations are preserved.
+
 ### U-module aliases
 
 U-module aliases explicitly re-export the public names of their canonical stubs.
