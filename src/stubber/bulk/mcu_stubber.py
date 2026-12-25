@@ -14,7 +14,8 @@ import serial.tools.list_ports
 from mpflash.connected import list_mcus
 from mpflash.list import show_mcus
 from mpflash.logger import log
-from mpflash.mpremoteboard import ERROR, OK, MPRemoteBoard
+from mpflash.remote_board import MPFRemoteBoard
+from mpremoteboard import ERROR, OK
 from rich.console import Console
 from rich.table import Table
 from tenacity import retry, stop_after_attempt, wait_fixed
@@ -55,7 +56,7 @@ class Form(str, Enum):
     mpy = "mpy"
 
 
-def use_mount_vfs(mcu: MPRemoteBoard, mount_vfs: bool, safe_mount: bool = True) -> bool:
+def use_mount_vfs(mcu: MPFRemoteBoard, mount_vfs: bool, safe_mount: bool = True) -> bool:
     """Disable mount VFS for ESP32 boards using the unstable USB-Serial/JTAG transport."""
     if not mount_vfs or not safe_mount:
         return mount_vfs
@@ -73,7 +74,7 @@ def use_mount_vfs(mcu: MPRemoteBoard, mount_vfs: bool, safe_mount: bool = True) 
 
 
 @retry(stop=stop_after_attempt(4), wait=wait_fixed(2))
-def hard_reset(board: MPRemoteBoard) -> bool:
+def hard_reset(board: MPFRemoteBoard) -> bool:
     """Reset the board"""
     # do not run  "exec", "import machine;machine.reset()" as it will hang an esp32
     rc, _ = board.run_command(["reset"], timeout=5)
@@ -84,7 +85,7 @@ def hard_reset(board: MPRemoteBoard) -> bool:
 @retry(stop=stop_after_attempt(10), wait=wait_fixed(15))
 def run_createstubs(
     dest: Path,
-    mcu: MPRemoteBoard,
+    mcu: MPFRemoteBoard,
     variant: Variant = Variant.db,
     mount_vfs: bool = True,
 ):
@@ -107,12 +108,18 @@ def run_createstubs(
         # first attempt (in generate_board_stubs) so that retries can resume progress.
         cmd = build_cmd(None, variant)
     log.info(f"Running : mpremote {' '.join(cmd)}")
-    mcu.run_command.retry.wait = wait_fixed(15)
     # some boards need 2-3 minutes to run createstubs - so increase the default timeout
     # esp32s3 > 240 seconds with mounted fs
     # esp8266 has very little memory and may need many resume cycles; allow 3 minutes per cycle
     timeout = 3 * 60 if mcu.port == "esp8266" else 6 * 60  # type: ignore
-    rc, out = mcu.run_command(cmd, timeout=timeout)
+    original_policies = mcu.instance_retry_policies
+    policies = original_policies if original_policies is not None else mcu.retry_policies
+    attempts, _ = policies.get("run_command", (1, 0))
+    mcu.instance_retry_policies = {**policies, "run_command": (attempts, 15)}
+    try:
+        rc, out = mcu.run_command(cmd, timeout=timeout)
+    finally:
+        mcu.instance_retry_policies = original_policies
     # check last line for exception or error and raise that if found
     if rc != OK and out and ":" in out[-1] and not out[-1].startswith("INFO") and not out[-1].startswith("WARN"):
         log.warning(f"createstubs: {out[-1]}")
@@ -136,7 +143,7 @@ def build_cmd(dest: Union[Path, None], variant: Variant = Variant.db) -> List[st
     return cmd
 
 
-def ensure_lib_directory(mcu: MPRemoteBoard):
+def ensure_lib_directory(mcu: MPFRemoteBoard):
     """
     Create lib directory and add to sys.path for mip_install.
 
@@ -161,7 +168,7 @@ except OSError:
 
 def generate_board_stubs(
     dest: Path,
-    mcu: MPRemoteBoard,
+    mcu: MPFRemoteBoard,
     variant: Variant = Variant.db,
     form: Form = Form.mpy,
     mount_vfs: bool = True,
@@ -263,7 +270,7 @@ def generate_board_stubs(
     return OK, stubs_path
 
 
-def copy_boardname_to_board(mcu: MPRemoteBoard):
+def copy_boardname_to_board(mcu: MPFRemoteBoard):
     """
     Copies the board name to the board by writing it to the 'boardname.py' file.
 
@@ -286,7 +293,7 @@ def copy_boardname_to_board(mcu: MPRemoteBoard):
         log.error(f"Error during copy createstubs running command: {cmd}")
 
 
-def install_scripts_to_board(mcu: MPRemoteBoard, form: Form):
+def install_scripts_to_board(mcu: MPFRemoteBoard, form: Form):
     """
     Copy the createstubs script(s) to the board.
     The scripts are sourced from the 'board' folder that is included
