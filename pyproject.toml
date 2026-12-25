@@ -41,7 +41,7 @@ dependencies = [
     "libcst>=1.1.0,<2.0.0",
     "autoflake>=1.7,<3.0",
     "mypy>=1.10",
-    "ruff>=0.12.11,<0.13.0",
+    "ruff>=0.12",
     # Checkers
     "pyright>=1.1.341",    
     # others
@@ -55,7 +55,7 @@ dependencies = [
     "keyring>=25.0.0,<26.0.0",
     "loguru>=0.6,<0.8",
     "mypy-gitlab-code-quality>=1.1.0,<2.0.0",
-    "packaging>=24.2,<25.0.0",
+    "packaging>=24.2",
     "pygithub>=2.1.1,<3.0.0",
     "pyserial>=3.5",
     "pypi-simple>=1.0.0,<2.0.0",
