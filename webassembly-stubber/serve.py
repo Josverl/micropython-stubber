@@ -35,15 +35,12 @@ class ZipAwareHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
-        path   = parsed.path
-        qs     = urllib.parse.parse_qs(parsed.query)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
 
         # ── JSON list of local firmware names ────────────────────────────────
         if path.rstrip("/") == f"/{WEBASSEMBLY_ROUTE}" and qs.get("format") == ["json"]:
-            names = sorted(
-                f[:-4] for f in os.listdir(FIRMWARE_DIR)
-                if f.endswith(".zip")
-            )
+            names = sorted(f[:-4] for f in os.listdir(FIRMWARE_DIR) if f.endswith(".zip"))
             data = json.dumps(names).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -55,7 +52,7 @@ class ZipAwareHandler(SimpleHTTPRequestHandler):
         # ── Serve micropython.mjs / .wasm from inside a zip ──────────────────
         prefix = f"/{WEBASSEMBLY_ROUTE}/"
         if path.startswith(prefix):
-            rest  = path[len(prefix):]          # "{name}/micropython.mjs"
+            rest = path[len(prefix) :]  # "{name}/micropython.mjs"
             parts = rest.split("/")
             if len(parts) == 2:
                 name, filename = parts
@@ -69,12 +66,8 @@ class ZipAwareHandler(SimpleHTTPRequestHandler):
                         try:
                             with zipfile.ZipFile(zip_path) as zf:
                                 if filename in zf.namelist():
-                                    data  = zf.read(filename)
-                                    ctype = (
-                                        "text/javascript"
-                                        if filename.endswith(".mjs")
-                                        else "application/wasm"
-                                    )
+                                    data = zf.read(filename)
+                                    ctype = "text/javascript" if filename.endswith(".mjs") else "application/wasm"
                                     self.send_response(200)
                                     self.send_header("Content-Type", ctype)
                                     self.send_header("Content-Length", str(len(data)))

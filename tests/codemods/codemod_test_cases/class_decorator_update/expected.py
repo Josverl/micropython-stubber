@@ -1,6 +1,8 @@
 """
 add decorator to class definition
 """
+
+
 # fmt: off
 @dataclass
 @before_decorator

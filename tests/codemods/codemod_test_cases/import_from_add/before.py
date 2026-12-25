@@ -3,5 +3,4 @@ add from x import y
 """
 
 
-def foo():
-    ...
+def foo(): ...

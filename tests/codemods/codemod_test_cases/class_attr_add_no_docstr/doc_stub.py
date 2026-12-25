@@ -44,6 +44,3 @@ class UART:
         wake: int = IDLE,
         /,
     ) -> _IRQ: ...
-
-    
-        

@@ -97,4 +97,3 @@ def check_results(content: List[str]):
     for line in content:
         assert line.find("._log") == -1, "Not all references to ._log have been removed"
         assert line.find(".log") == -1, "Not all references to .log have been removed"
-

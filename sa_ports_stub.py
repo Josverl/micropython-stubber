@@ -45,6 +45,7 @@ def _normalize_version(version: str) -> str:
 def get_sa_firmware_path(board_id: str, version: str) -> Path | None:
     """Find a registered custom firmware file for the given board_id and version."""
     from mpflash.db.models import Firmware
+
     print(f"  firmware_folder : {mpflash_config.firmware_folder}")
     print(f"  db_path         : {mpflash_config.db_path}")
     # Show all custom firmware records in the db for context
@@ -62,11 +63,7 @@ def get_sa_firmware_path(board_id: str, version: str) -> Path | None:
         # which does not match the clean requested version. Fall back to matching on
         # board_id with the version compared ignoring the '-dirty' suffix.
         target = _normalize_version(version)
-        fws = [
-            fw
-            for fw in all_custom
-            if fw.board_id == board_id and _normalize_version(str(fw.version)) == target
-        ]
+        fws = [fw for fw in all_custom if fw.board_id == board_id and _normalize_version(str(fw.version)) == target]
         if fws:
             print(f"  matched (ignoring '-dirty') : {[str(fw.version) for fw in fws]}")
     for fw in fws:

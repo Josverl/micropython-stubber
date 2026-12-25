@@ -299,9 +299,11 @@ def test_pyright_Non_default_follows_default(pyright_results, capsys):
 
     issues = list(
         filter(
-            lambda diag: "message" in diag.keys()
-            and diag["message"] == "Non-default argument follows default argument"
-            and diag["file"].endswith(".py"),
+            lambda diag: (
+                "message" in diag.keys()
+                and diag["message"] == "Non-default argument follows default argument"
+                and diag["file"].endswith(".py")
+            ),
             issues,
         )
     )
@@ -333,9 +335,11 @@ def test_pyright_reportGeneralTypeIssues(pyright_results, capsys):
     # workaround : "Non-default argument follows default argument", does not specify rule
     issues = list(
         filter(
-            lambda diag: "rule" in diag.keys()
-            and diag["rule"] == "reportGeneralTypeIssues"
-            and not "is obscured by a declaration" in diag["message"],
+            lambda diag: (
+                "rule" in diag.keys()
+                and diag["rule"] == "reportGeneralTypeIssues"
+                and not "is obscured by a declaration" in diag["message"]
+            ),
             issues,
         )
     )
@@ -449,9 +453,9 @@ def test_doc_CONSTANTS(error, modulename, pyright_results, capsys):
     issues = [i for i in issues if "rule" in i.keys()]  # some reports do not have a rule
     issues = list(
         filter(
-            lambda issue: issue["rule"] == "reportUndefinedVariable"
-            and issue["message"] == error
-            and Path(issue["file"]).stem == modulename,
+            lambda issue: (
+                issue["rule"] == "reportUndefinedVariable" and issue["message"] == error and Path(issue["file"]).stem == modulename
+            ),
             issues,
         )
     )

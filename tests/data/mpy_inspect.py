@@ -4,7 +4,8 @@ import sys
 _g = lambda: (yield)
 
 # Closure type.
-_ct = type((lambda x: (lambda: x))(None))
+_ct = type((lambda x: lambda: x)(None))
+
 
 def getmembers(obj, pred=None):
     res = []
@@ -161,7 +162,7 @@ def signature(f):
         i = 0
         z = bytecode[i]
         i += 1
-        A = z & 0x3   # positional args (includes cls)
+        A = z & 0x3  # positional args (includes cls)
         K = 0
         n = 0
         while z & 0x80:

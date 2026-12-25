@@ -99,10 +99,9 @@ The recommendation is to keep the firmware ID short, and add a version as in the
 ```python
 # almost at the end of the file
 def main():
-    stubber = Stubber(firmware_id='HoverBot v1.2.1')
+    stubber = Stubber(firmware_id="HoverBot v1.2.1")
     # Add specific additional modules to be stubbed
-    stubber.add_modules(['hover','rudder'])
-
+    stubber.add_modules(["hover", "rudder"])
 ```
 
 After this, upload the file and import it to generate the stubs using your custom firmware ID.
@@ -116,13 +115,13 @@ A few of the {ref}`frozen modules <frozen-modules>` are just included as a sampl
 The {ref}`problematic category <problematic-modules>` throw errors or lock up the stubbing process altogether:
 
 ```python
- self.problematic=["upysh","webrepl_setup","http_client","http_client_ssl","http_server","http_server_ssl"]
+self.problematic = ["upysh", "webrepl_setup", "http_client", "http_client_ssl", "http_server", "http_server_ssl"]
 ```
 
 The {ref}`excluded category <excluded-modules>` provides no relevant stub information:
 
 ```python
- self.excluded=["webrepl","_webrepl","port_diag","example_sub_led.py","example_pub_button.py"]
+self.excluded = ["webrepl", "_webrepl", "port_diag", "example_sub_led.py", "example_pub_button.py"]
 ```
 
 `createstubs.py` will not process a module in either category.

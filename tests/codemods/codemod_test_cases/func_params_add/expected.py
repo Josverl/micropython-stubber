@@ -1,11 +1,9 @@
 """
-simple functions 
+simple functions
 """
 
 
-def foo(pin: int, /, limit: int = 100) -> str:
-    ...
+def foo(pin: int, /, limit: int = 100) -> str: ...
 
 
-def bar():
-    ...
+def bar(): ...

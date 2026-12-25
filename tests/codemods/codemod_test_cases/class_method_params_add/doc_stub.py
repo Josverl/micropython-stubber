@@ -3,8 +3,7 @@ simple functions and classes
 """
 
 
-def foo(pin: int, /, limit: int = 100) -> str:
-    ...
+def foo(pin: int, /, limit: int = 100) -> str: ...
 
 
 class Bar:

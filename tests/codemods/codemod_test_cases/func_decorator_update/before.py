@@ -1,11 +1,10 @@
 """
-simple functions 
+simple functions
 """
 
-def bar(f):
-    ...
+
+def bar(f): ...
 
 
 @bar
-def foo():
-    ...
+def foo(): ...

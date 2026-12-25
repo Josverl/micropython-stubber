@@ -19,7 +19,6 @@ _stream = sys.stderr
 
 
 class Logger:
-
     level = NOTSET
 
     def __init__(self, name):

@@ -254,8 +254,7 @@ class Stubber:
                 continue
             # Class expansion only on first 3 levels (bit of a hack)
             if (
-                item_type_txt == "<class 'type'>"
-                and len(indent) <= _MAX_CLASS_LEVEL * 4
+                item_type_txt == "<class 'type'>" and len(indent) <= _MAX_CLASS_LEVEL * 4
                 # and not obj_name.endswith(".Pin")
                 # avoid expansion of Pin.cpu / Pin.board to avoid crashes on most platforms
             ):

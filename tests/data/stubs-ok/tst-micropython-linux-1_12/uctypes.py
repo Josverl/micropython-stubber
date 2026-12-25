@@ -1,6 +1,7 @@
 """
 Module: 'uctypes' on micropython-linux-1.12
 """
+
 # MCU: {'ver': '1.12', 'port': 'linux', 'arch': 'x64', 'sysname': 'unknown', 'release': '1.12.0', 'name': 'micropython', 'mpy': 2821, 'version': '1.12.0', 'machine': 'unknown', 'build': '', 'nodename': 'unknown', 'platform': 'linux', 'family': 'micropython'}
 # Stubber: 1.3.6
 ARRAY = -1073741824
@@ -35,18 +36,23 @@ ULONG = 805306368
 ULONGLONG = 805306368
 USHORT = 268435456
 VOID = 0
+
+
 def addressof():
     pass
+
 
 def bytearray_at():
     pass
 
+
 def bytes_at():
     pass
+
 
 def sizeof():
     pass
 
 
 class struct:
-    ''
+    ""

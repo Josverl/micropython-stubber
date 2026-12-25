@@ -11,4 +11,3 @@ _Param = ParamSpec("_Param")
 
 def native(_func: Callable[_Param, _Ret], /) -> Callable[_Param, _Ret]:
     ...
-

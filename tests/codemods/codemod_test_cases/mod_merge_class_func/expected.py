@@ -34,6 +34,7 @@ For example::
 ---
 Module: 'network' on micropython-v1.18-esp32
 """
+
 # MCU: {'ver': 'v1.18', 'port': 'esp32', 'arch': 'xtensawin', 'sysname': 'esp32', 'release': '1.18.0', 'name': 'micropython', 'mpy': 10757, 'version': '1.18.0', 'machine': 'ESP32 module (spiram) with ESP32', 'build': '', 'nodename': 'esp32', 'platform': 'esp32', 'family': 'micropython'}
 # Stubber: 1.5.4
 from typing import Callable, Coroutine, Dict, Generator, IO, Iterator, List, NoReturn, Optional, Tuple, Union, Any
@@ -56,8 +57,7 @@ ETH_STARTED = 1  # type: int
 ETH_STOPPED = 2  # type: int
 
 
-def LAN(*args, **kwargs) -> Any:
-    ...
+def LAN(*args, **kwargs) -> Any: ...
 
 
 MODE_11B = 1  # type: int
@@ -69,8 +69,7 @@ PHY_LAN8720 = 0  # type: int
 PHY_RTL8201 = 2  # type: int
 
 
-def PPP(*args, **kwargs) -> Any:
-    ...
+def PPP(*args, **kwargs) -> Any: ...
 
 
 STAT_ASSOC_FAIL = 203  # type: int
@@ -82,6 +81,7 @@ STAT_IDLE = 1000  # type: int
 STAT_NO_AP_FOUND = 201  # type: int
 STAT_WRONG_PASSWORD = 202  # type: int
 STA_IF = 0  # type: int
+
 
 class WLAN(AbstractNIC):
     """
@@ -100,6 +100,7 @@ class WLAN(AbstractNIC):
         provided. Most other methods require active interface.
         """
         ...
+
     def connect(self, ssid=None, password=None, *, bssid=None) -> None:
         """
         Connect to the specified wireless network, using the specified password.
@@ -108,11 +109,13 @@ class WLAN(AbstractNIC):
         in this case).
         """
         ...
+
     def disconnect(self) -> None:
         """
         Disconnect from the currently connected wireless network.
         """
         ...
+
     def scan(self) -> List[Tuple]:
         """
         Scan for the available wireless networks.
@@ -141,6 +144,7 @@ class WLAN(AbstractNIC):
             * 1 -- hidden
         """
         ...
+
     def status(self, param: Optional[Any] = None) -> Any:
         """
         Return the current status of the wireless connection.
@@ -159,6 +163,7 @@ class WLAN(AbstractNIC):
         parameter to retrieve.  Supported parameters in WiFI STA mode are: ``'rssi'``.
         """
         ...
+
     def isconnected(self) -> bool:
         """
         In case of STA mode, returns ``True`` if connected to a WiFi access
@@ -166,6 +171,7 @@ class WLAN(AbstractNIC):
         station is connected. Returns ``False`` otherwise.
         """
         ...
+
     def ifconfig(self, configtuple: Optional[Any] = None) -> Tuple:
         """
         Get/set IP-level network interface parameters: IP address, subnet mask,
@@ -176,6 +182,7 @@ class WLAN(AbstractNIC):
          nic.ifconfig(('192.168.0.4', '255.255.255.0', '192.168.0.1', '8.8.8.8'))
         """
         ...
+
     def config(self, param) -> Any:
         """
         Get or set general network interface parameters. These methods allow to work
@@ -210,5 +217,4 @@ class WLAN(AbstractNIC):
         ...
 
 
-def phy_mode(*args, **kwargs) -> Any:
-    ...
+def phy_mode(*args, **kwargs) -> Any: ...

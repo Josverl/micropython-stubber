@@ -8,6 +8,7 @@ from stubber.publish.enums import PackageType
 @dataclass
 class FakeConfig:
     "Fake configuration to be used in testing"
+
     ##
     publish_path: Path = Path(".override/publish")
     stub_path: Path = Path(".override/repos/mpy-stubs/stubs")

@@ -4,7 +4,6 @@ Overloaded functions
 
 from typing import overload
 
-
 @overload
 def foo(value: int) -> None:
     """
@@ -12,7 +11,6 @@ def foo(value: int) -> None:
     First overload
     """
     ...
-
 
 @overload
 def foo(value: None) -> str:

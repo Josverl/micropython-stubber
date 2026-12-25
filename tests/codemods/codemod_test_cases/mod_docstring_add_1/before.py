@@ -1,6 +1,6 @@
 def foo():
-    ''
+    ""
     ...
 
-def bar():
-    ...
+
+def bar(): ...

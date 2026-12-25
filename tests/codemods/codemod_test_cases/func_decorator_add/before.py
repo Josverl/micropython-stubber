@@ -1,6 +1,6 @@
 """
-simple functions 
+simple functions
 """
 
-def foo():
-    ...
+
+def foo(): ...

@@ -547,5 +547,3 @@ def test_copy_folder_skips_directory_with_pyi_extension(tmp_path, mocker):
 
     # The directory should NOT have been copied to package_path
     assert not (builder.package_path / "foo.pyi").exists()
-
-

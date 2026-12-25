@@ -92,9 +92,7 @@ def _run_createstubs(micropython: str, script_path: Path, work_dir: Path, with_i
         timeout=180,
     )
     if result.returncode != 0:
-        pytest.fail(
-            f"createstubs.py exited {result.returncode}:\n{result.stderr}\n{result.stdout}"
-        )
+        pytest.fail(f"createstubs.py exited {result.returncode}:\n{result.stderr}\n{result.stdout}")
     return stub_out
 
 
@@ -165,12 +163,9 @@ def test_class_method_no_double_self(tmp_path: Path, pytestconfig):
     doubled = [
         p.name
         for p in stub_out.rglob("*.pyi")
-        if "self, self" in p.read_text(encoding="utf-8")
-        or "(self, x0" in p.read_text(encoding="utf-8")
+        if "self, self" in p.read_text(encoding="utf-8") or "(self, x0" in p.read_text(encoding="utf-8")
     ]
-    assert not doubled, (
-        "self is duplicated in class-method stubs: " + ", ".join(doubled)
-    )
+    assert not doubled, "self is duplicated in class-method stubs: " + ", ".join(doubled)
 
 
 @_skip_no_mpy
@@ -186,12 +181,7 @@ def test_classmethod_params_use_inspect(tmp_path: Path, pytestconfig):
     # Write a small Python module that has a classmethod.
     mod_dir = tmp_path / "lib"
     mod_dir.mkdir()
-    (mod_dir / "mymod.py").write_text(
-        "class MyWorker:\n"
-        "    @classmethod\n"
-        "    def create(cls, x, y):\n"
-        "        pass\n"
-    )
+    (mod_dir / "mymod.py").write_text("class MyWorker:\n    @classmethod\n    def create(cls, x, y):\n        pass\n")
 
     # Driver: test inspect.signature directly on the classmethod (not via createstubs,
     # which runs main() on import on MicroPython).
@@ -219,12 +209,8 @@ def test_classmethod_params_use_inspect(tmp_path: Path, pytestconfig):
         timeout=30,
     )
     if result.returncode != 0:
-        pytest.fail(
-            "inspect check failed:\n" + result.stderr + result.stdout
-        )
-    assert "OK" in result.stdout, (
-        "inspect check did not print OK:\n" + result.stdout + result.stderr
-    )
+        pytest.fail("inspect check failed:\n" + result.stderr + result.stdout)
+    assert "OK" in result.stdout, "inspect check did not print OK:\n" + result.stdout + result.stderr
 
 
 @_skip_no_mpy
@@ -240,14 +226,11 @@ def test_async_functions_emit_async_def(tmp_path: Path, pytestconfig):
     script_path = (pytestconfig.rootpath / "src" / "stubber" / "board").absolute()
     stub_out = _run_createstubs(_MICROPYTHON, script_path, tmp_path)
 
-    asyncio_stub = next(stub_out.rglob("asyncio/__init__.pyi"), None) or next(
-        stub_out.rglob("uasyncio/__init__.pyi"), None
-    )
+    asyncio_stub = next(stub_out.rglob("asyncio/__init__.pyi"), None) or next(stub_out.rglob("uasyncio/__init__.pyi"), None)
     if asyncio_stub is None:
         pytest.skip("asyncio/__init__.pyi not generated on this MicroPython build")
 
     content = asyncio_stub.read_text(encoding="utf-8")
     assert "async def" in content, (
-        "asyncio stub should contain 'async def' for coroutine functions.\n"
-        f"Got (first 600 chars):\n{content[:600]}"
+        f"asyncio stub should contain 'async def' for coroutine functions.\nGot (first 600 chars):\n{content[:600]}"
     )

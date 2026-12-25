@@ -1,8 +1,7 @@
 """
-simple functions 
+simple functions
 """
 
 
 @lru_cache
-def foo(pin: int, /, limit: int = 100) -> str:
-    ...
+def foo(pin: int, /, limit: int = 100) -> str: ...

@@ -40,7 +40,6 @@ def _disable_stubber_caches():
     cache_cfg.CACHE_ENABLED = previous
 
 
-
 @pytest.fixture()
 def fx_add_board_path(pytestconfig: Config):
     "add ./board path temporarily"

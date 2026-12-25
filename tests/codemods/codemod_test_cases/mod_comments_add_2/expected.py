@@ -6,15 +6,17 @@ Module: 'array' on micropython-v1.21.0-rp2-RPI_PICO
 ---
 module docstring
 """
+
 from _typeshed import Incomplete
 from typing import Any
 
 # before comment
-# before  line 2 
+# before  line 2
+
 
 def foo():
-    ''
+    ""
     ...
 
-def bar():
-    ...
+
+def bar(): ...

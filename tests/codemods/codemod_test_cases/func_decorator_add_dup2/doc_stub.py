@@ -1,6 +1,7 @@
 """
-simple functions 
+simple functions
 """
+
 
 @foo
 def foo(pin: int, /, limit: int = 100) -> str: ...

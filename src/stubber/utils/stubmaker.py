@@ -193,10 +193,7 @@ def generate_pyi_files(modules_folder: Path) -> bool:
 
     # populate the stubgen cache for this (freshly generated) leaf folder
     if stubgen_cache_key is not None:
-        produced = {
-            p.relative_to(modules_folder).as_posix(): p.read_text(encoding="utf-8")
-            for p in sorted(modules_folder.rglob("*.pyi"))
-        }
+        produced = {p.relative_to(modules_folder).as_posix(): p.read_text(encoding="utf-8") for p in sorted(modules_folder.rglob("*.pyi"))}
         cache_cfg.get_cache(_STUBGEN_CACHE).set(stubgen_cache_key, produced)
 
     return r

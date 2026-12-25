@@ -1,5 +1,5 @@
 """
-simple functions 
+simple functions
 """
 
 

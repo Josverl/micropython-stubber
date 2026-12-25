@@ -1,7 +1,7 @@
 import time as _time
 
 
-MICROPY_PY_UTIME_TICKS_PERIOD = 2 ** 30
+MICROPY_PY_UTIME_TICKS_PERIOD = 2**30
 
 _PASSTHRU = ("time", "sleep", "localtime")
 
@@ -33,10 +33,7 @@ def ticks_add(t, delta):
 
 
 def ticks_diff(a, b):
-    return (
-        (a - b + MICROPY_PY_UTIME_TICKS_PERIOD // 2)
-        & (MICROPY_PY_UTIME_TICKS_PERIOD - 1)
-    ) - MICROPY_PY_UTIME_TICKS_PERIOD // 2
+    return ((a - b + MICROPY_PY_UTIME_TICKS_PERIOD // 2) & (MICROPY_PY_UTIME_TICKS_PERIOD - 1)) - MICROPY_PY_UTIME_TICKS_PERIOD // 2
 
 
 del f

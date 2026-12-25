@@ -1,6 +1,7 @@
 """
 Module: 'network' on micropython-v1.18-esp32
 """
+
 # MCU: {'ver': 'v1.18', 'port': 'esp32', 'arch': 'xtensawin', 'sysname': 'esp32', 'release': '1.18.0', 'name': 'micropython', 'mpy': 10757, 'version': '1.18.0', 'machine': 'ESP32 module (spiram) with ESP32', 'build': '', 'nodename': 'esp32', 'platform': 'esp32', 'family': 'micropython'}
 # Stubber: 1.5.4
 from typing import Any
@@ -23,8 +24,7 @@ ETH_STARTED = 1  # type: int
 ETH_STOPPED = 2  # type: int
 
 
-def LAN(*args, **kwargs) -> Any:
-    ...
+def LAN(*args, **kwargs) -> Any: ...
 
 
 MODE_11B = 1  # type: int
@@ -36,8 +36,7 @@ PHY_LAN8720 = 0  # type: int
 PHY_RTL8201 = 2  # type: int
 
 
-def PPP(*args, **kwargs) -> Any:
-    ...
+def PPP(*args, **kwargs) -> Any: ...
 
 
 STAT_ASSOC_FAIL = 203  # type: int
@@ -51,9 +50,7 @@ STAT_WRONG_PASSWORD = 202  # type: int
 STA_IF = 0  # type: int
 
 
-def WLAN(*args, **kwargs) -> Any:
-    ...
+def WLAN(*args, **kwargs) -> Any: ...
 
 
-def phy_mode(*args, **kwargs) -> Any:
-    ...
+def phy_mode(*args, **kwargs) -> Any: ...

@@ -18,34 +18,31 @@ except ImportError:
 
 
 PAGE = "createstubs-pyscript-hosted.html"
-DROPDOWN_TIMEOUT = 8_000   # ms — long enough for live API + 5 s timeout fallback
+DROPDOWN_TIMEOUT = 8_000  # ms — long enough for live API + 5 s timeout fallback
 LOCAL_FIRMWARE = "webassembly-pyscript-v1.27.0"  # known zip in firmware/webassembly/
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
+
 def dropdown_options(page: Page, element_id: str) -> list[str]:
-    return page.evaluate(
-        f"Array.from(document.getElementById('{element_id}').options)"
-        ".map(o => o.value).filter(v => v)"
-    )
+    return page.evaluate(f"Array.from(document.getElementById('{element_id}').options).map(o => o.value).filter(v => v)")
+
 
 def has_mpy_config(page: Page) -> bool:
     return page.evaluate("!!document.querySelector('mpy-config')")
 
+
 def mpy_config_text(page: Page) -> str:
-    return page.evaluate(
-        "document.querySelector('mpy-config') ? document.querySelector('mpy-config').textContent : ''"
-    )
+    return page.evaluate("document.querySelector('mpy-config') ? document.querySelector('mpy-config').textContent : ''")
+
 
 def mount_script_present(page: Page) -> bool:
-    return page.evaluate(
-        "Array.from(document.querySelectorAll('script'))"
-        ".some(s => s.src && s.src.includes('mount_createstubs.py'))"
-    )
+    return page.evaluate("Array.from(document.querySelectorAll('script')).some(s => s.src && s.src.includes('mount_createstubs.py'))")
 
 
 # ── base page (no mode param) ─────────────────────────────────────────────────
+
 
 class TestBasePage:
     @pytest.fixture(autouse=True)
@@ -85,11 +82,11 @@ class TestBasePage:
         assert all("No local builds" not in o for o in opts), f"Error in local dropdown: {opts}"
 
     def test_panels_start_neutral(self, page: Page):
-        mpy_cls   = page.evaluate("document.getElementById('panel-mpy').className")
-        ps_cls    = page.evaluate("document.getElementById('panel-ps').className")
+        mpy_cls = page.evaluate("document.getElementById('panel-mpy').className")
+        ps_cls = page.evaluate("document.getElementById('panel-ps').className")
         local_cls = page.evaluate("document.getElementById('panel-local').className")
-        assert "neutral" in mpy_cls,   f"MPY panel not neutral: {mpy_cls}"
-        assert "neutral" in ps_cls,    f"PS  panel not neutral: {ps_cls}"
+        assert "neutral" in mpy_cls, f"MPY panel not neutral: {mpy_cls}"
+        assert "neutral" in ps_cls, f"PS  panel not neutral: {ps_cls}"
         assert "neutral" in local_cls, f"Local panel not neutral: {local_cls}"
 
     def test_no_mpy_config_without_mode(self, page: Page):
@@ -100,6 +97,7 @@ class TestBasePage:
 
 
 # ── radio button UX ───────────────────────────────────────────────────────────
+
 
 class TestRadioUX:
     @pytest.fixture(autouse=True)
@@ -112,29 +110,29 @@ class TestRadioUX:
 
     def test_select_mpy_radio(self, page: Page):
         page.click("#radio-mpy")
-        mpy_cls   = page.evaluate("document.getElementById('panel-mpy').className")
-        ps_cls    = page.evaluate("document.getElementById('panel-ps').className")
+        mpy_cls = page.evaluate("document.getElementById('panel-mpy').className")
+        ps_cls = page.evaluate("document.getElementById('panel-ps').className")
         local_cls = page.evaluate("document.getElementById('panel-local').className")
-        assert "active" in mpy_cls,   f"MPY panel should be active: {mpy_cls}"
-        assert "dimmed" in ps_cls,    f"PS  panel should be dimmed: {ps_cls}"
+        assert "active" in mpy_cls, f"MPY panel should be active: {mpy_cls}"
+        assert "dimmed" in ps_cls, f"PS  panel should be dimmed: {ps_cls}"
         assert "dimmed" in local_cls, f"Local panel should be dimmed: {local_cls}"
 
     def test_select_ps_radio(self, page: Page):
         page.click("#radio-ps")
-        mpy_cls   = page.evaluate("document.getElementById('panel-mpy').className")
-        ps_cls    = page.evaluate("document.getElementById('panel-ps').className")
+        mpy_cls = page.evaluate("document.getElementById('panel-mpy').className")
+        ps_cls = page.evaluate("document.getElementById('panel-ps').className")
         local_cls = page.evaluate("document.getElementById('panel-local').className")
-        assert "dimmed" in mpy_cls,   f"MPY panel should be dimmed: {mpy_cls}"
-        assert "active" in ps_cls,    f"PS  panel should be active: {ps_cls}"
+        assert "dimmed" in mpy_cls, f"MPY panel should be dimmed: {mpy_cls}"
+        assert "active" in ps_cls, f"PS  panel should be active: {ps_cls}"
         assert "dimmed" in local_cls, f"Local panel should be dimmed: {local_cls}"
 
     def test_select_local_radio(self, page: Page):
         page.click("#radio-local")
-        mpy_cls   = page.evaluate("document.getElementById('panel-mpy').className")
-        ps_cls    = page.evaluate("document.getElementById('panel-ps').className")
+        mpy_cls = page.evaluate("document.getElementById('panel-mpy').className")
+        ps_cls = page.evaluate("document.getElementById('panel-ps').className")
         local_cls = page.evaluate("document.getElementById('panel-local').className")
-        assert "dimmed" in mpy_cls,   f"MPY panel should be dimmed: {mpy_cls}"
-        assert "dimmed" in ps_cls,    f"PS  panel should be dimmed: {ps_cls}"
+        assert "dimmed" in mpy_cls, f"MPY panel should be dimmed: {mpy_cls}"
+        assert "dimmed" in ps_cls, f"PS  panel should be dimmed: {ps_cls}"
         assert "active" in local_cls, f"Local panel should be active: {local_cls}"
 
     def test_switch_between_all_radios(self, page: Page):
@@ -154,6 +152,7 @@ class TestRadioUX:
 
 # ── URL generation (generateStubs) ───────────────────────────────────────────
 
+
 class TestGenerateStubs:
     @pytest.fixture(autouse=True)
     def load(self, page: Page, page_url: str):
@@ -170,9 +169,9 @@ class TestGenerateStubs:
         page.evaluate("generateStubs()")
         page.wait_for_timeout(400)
         url = page.url
-        assert "mode=mpy"          in url, f"mode=mpy missing: {url}"
+        assert "mode=mpy" in url, f"mode=mpy missing: {url}"
         assert f"version={chosen}" in url, f"version missing: {url}"
-        assert "psversion"    not in url, f"psversion leaked: {url}"
+        assert "psversion" not in url, f"psversion leaked: {url}"
         assert "localfirmware" not in url, f"localfirmware leaked: {url}"
 
     def test_ps_url(self, page: Page):
@@ -186,8 +185,8 @@ class TestGenerateStubs:
         page.evaluate("generateStubs()")
         page.wait_for_timeout(400)
         url = page.url
-        assert "mode=ps"              in url, f"mode=ps missing: {url}"
-        assert f"psversion={chosen}"  in url, f"psversion missing: {url}"
+        assert "mode=ps" in url, f"mode=ps missing: {url}"
+        assert f"psversion={chosen}" in url, f"psversion missing: {url}"
         assert "localfirmware" not in url, f"localfirmware leaked: {url}"
 
     def test_local_url(self, page: Page):
@@ -201,9 +200,9 @@ class TestGenerateStubs:
         page.evaluate("generateStubs()")
         page.wait_for_timeout(400)
         url = page.url
-        assert "mode=local"               in url, f"mode=local missing: {url}"
-        assert f"localfirmware={chosen}"  in url, f"localfirmware missing: {url}"
-        assert "psversion"    not in url, f"psversion leaked: {url}"
+        assert "mode=local" in url, f"mode=local missing: {url}"
+        assert f"localfirmware={chosen}" in url, f"localfirmware missing: {url}"
+        assert "psversion" not in url, f"psversion leaked: {url}"
 
     def test_generate_without_radio_shows_alert(self, page: Page):
         dialogs = []
@@ -214,6 +213,7 @@ class TestGenerateStubs:
 
 
 # ── mpy-config injection ──────────────────────────────────────────────────────
+
 
 class TestMpyConfig:
     def test_mpy_mode_injects_config(self, page: Page, page_url: str):
@@ -233,10 +233,7 @@ class TestMpyConfig:
         page.goto(f"{page_url}?mode=mpy&version=1.24.1")
         page.wait_for_timeout(800)
         cfg = tomllib.loads(mpy_config_text(page))
-        assert cfg["interpreter"] == (
-            "https://cdn.jsdelivr.net/npm/@micropython/"
-            "micropython-webassembly-pyscript@1.24.1/micropython.mjs"
-        )
+        assert cfg["interpreter"] == ("https://cdn.jsdelivr.net/npm/@micropython/micropython-webassembly-pyscript@1.24.1/micropython.mjs")
 
     def test_ps_mode_injects_config(self, page: Page, page_url: str):
         page.goto(f"{page_url}?mode=ps&psversion=2025.7.3")
@@ -267,7 +264,7 @@ class TestMpyConfig:
         page.goto(f"{page_url}?mode=local&localfirmware={LOCAL_FIRMWARE}")
         page.wait_for_timeout(800)
         cfg = mpy_config_text(page)
-        assert "127.0.0.1"    in cfg
+        assert "127.0.0.1" in cfg
         assert LOCAL_FIRMWARE in cfg
         assert "micropython.mjs" in cfg
 
@@ -278,6 +275,7 @@ class TestMpyConfig:
 
 
 # ── script injection ──────────────────────────────────────────────────────────
+
 
 class TestScriptInjection:
     def test_mount_script_injected_in_mpy_mode(self, page: Page, page_url: str):
@@ -304,41 +302,34 @@ class TestScriptInjection:
         page.goto(f"{page_url}?mode=mpy&version=1.24.1")
         page.wait_for_timeout(800)
         src = page.evaluate(
-            "Array.from(document.querySelectorAll('script'))"
-            ".map(s => s.src).find(s => s && s.includes('mount_createstubs.py')) || ''"
+            "Array.from(document.querySelectorAll('script')).map(s => s.src).find(s => s && s.includes('mount_createstubs.py')) || ''"
         )
         assert "?t=" in src
 
 
 # ── serve.py JSON + zip endpoints ────────────────────────────────────────────
 
+
 class TestServeEndpoint:
     def test_json_list_returns_array(self, page: Page, base_url: str):
-        result = page.evaluate(
-            f"fetch('{base_url}/firmware/webassembly/?format=json').then(r => r.json())"
-        )
+        result = page.evaluate(f"fetch('{base_url}/firmware/webassembly/?format=json').then(r => r.json())")
         assert isinstance(result, list) and len(result) > 0
 
     def test_mjs_served_from_zip(self, page: Page, base_url: str):
-        status = page.evaluate(
-            f"fetch('{base_url}/firmware/webassembly/{LOCAL_FIRMWARE}/micropython.mjs').then(r => r.status)"
-        )
+        status = page.evaluate(f"fetch('{base_url}/firmware/webassembly/{LOCAL_FIRMWARE}/micropython.mjs').then(r => r.status)")
         assert status == 200
 
     def test_wasm_served_from_zip(self, page: Page, base_url: str):
-        status = page.evaluate(
-            f"fetch('{base_url}/firmware/webassembly/{LOCAL_FIRMWARE}/micropython.wasm').then(r => r.status)"
-        )
+        status = page.evaluate(f"fetch('{base_url}/firmware/webassembly/{LOCAL_FIRMWARE}/micropython.wasm').then(r => r.status)")
         assert status == 200
 
     def test_unknown_firmware_returns_404(self, page: Page, base_url: str):
-        status = page.evaluate(
-            f"fetch('{base_url}/firmware/webassembly/does-not-exist/micropython.mjs').then(r => r.status)"
-        )
+        status = page.evaluate(f"fetch('{base_url}/firmware/webassembly/does-not-exist/micropython.mjs').then(r => r.status)")
         assert status == 404
 
 
 # ── PyScript boot ─────────────────────────────────────────────────────────────
+
 
 class TestPyScriptBoot:
     def test_pyscript_ready_in_mpy_mode(self, page: Page, page_url: str):

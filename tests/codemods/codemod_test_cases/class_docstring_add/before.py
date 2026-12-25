@@ -3,8 +3,7 @@ simple functions and classes
 """
 
 
-def foo():
-    ...
+def foo(): ...
 
 
 def dorf():

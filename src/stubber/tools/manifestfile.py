@@ -293,11 +293,7 @@ class ManifestFile:
                 raise ManifestFileError("Expected .py file")
             kind = KIND_COMPILE_AS_MPY
 
-        self._manifest_files.append(
-            ManifestOutput(
-                FILE_TYPE_LOCAL, full_path, target_path, timestamp, kind, self._metadata[-1], opt
-            )
-        )
+        self._manifest_files.append(ManifestOutput(FILE_TYPE_LOCAL, full_path, target_path, timestamp, kind, self._metadata[-1], opt))
 
     def _search(self, base_path, package_path, files, exts, kind, opt=None, strict=False):
         base_path = self._resolve_path(base_path)
@@ -446,11 +442,7 @@ class ManifestFile:
             # Search for {library_path}/**/{name}/manifest.py.
             if self._require_from_path(library_path, name, version, kwargs):
                 return
-            raise ValueError(
-                "Package '{}' not found in external library '{}' ({}).".format(
-                    name, library, library_path
-                )
-            )
+            raise ValueError("Package '{}' not found in external library '{}' ({}).".format(name, library, library_path))
 
         for lib_dir in self._library_dirs:
             # Search for {lib_dir}/**/{name}/manifest.py.
@@ -544,9 +536,7 @@ class ManifestFile:
         # the variable literal.
         unresolved = re.search(r"\$\([^)]+\)", resolved)
         if unresolved:
-            raise ManifestFileError(
-                "Unresolved variable in c_module() path: {}".format(unresolved.group(0))
-            )
+            raise ManifestFileError("Unresolved variable in c_module() path: {}".format(unresolved.group(0)))
         module_path = resolved
         if not os.path.exists(module_path):
             raise ManifestFileError("C module path does not exist: {}".format(module_path))
@@ -556,11 +546,7 @@ class ManifestFile:
         has_mk = os.path.isfile(os.path.join(module_path, "micropython.mk"))
         has_cmake = os.path.isfile(os.path.join(module_path, "micropython.cmake"))
         if not has_mk and not has_cmake:
-            raise ManifestFileError(
-                "C module directory must contain micropython.mk or micropython.cmake: {}".format(
-                    module_path
-                )
-            )
+            raise ManifestFileError("C module directory must contain micropython.mk or micropython.cmake: {}".format(module_path))
         self._c_modules.append(module_path)
 
     def _freeze_internal(self, path, script, exts, kind, opt):
@@ -671,9 +657,7 @@ def main():
         default=os.path.join(os.path.dirname(__file__), "../lib/micropython-lib"),
         help="path to micropython-lib repo",
     )
-    cmd_parser.add_argument(
-        "--unix-ffi", action="store_true", help="prepend unix-ffi to the library path"
-    )
+    cmd_parser.add_argument("--unix-ffi", action="store_true", help="prepend unix-ffi to the library path")
     cmd_parser.add_argument("--port", default=None, help="path to port dir")
     cmd_parser.add_argument("--board", default=None, help="path to board dir")
     cmd_parser.add_argument(

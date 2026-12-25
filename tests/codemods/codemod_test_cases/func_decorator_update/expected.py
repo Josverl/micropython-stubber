@@ -1,12 +1,11 @@
 """
-simple functions 
+simple functions
 """
 
-def bar(f):
-    ...
+
+def bar(f): ...
 
 
 @lru_cache
 @bar
-def foo(pin: int, /, limit: int = 100) -> str:
-    ...
+def foo(pin: int, /, limit: int = 100) -> str: ...

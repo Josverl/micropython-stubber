@@ -1,4 +1,5 @@
 """Tests for the manifest creation utilities."""
+
 import json
 from pathlib import Path
 

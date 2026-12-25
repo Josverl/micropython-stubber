@@ -1,4 +1,5 @@
 from _typeshed import Incomplete
+
 e: float
 pi: float
 

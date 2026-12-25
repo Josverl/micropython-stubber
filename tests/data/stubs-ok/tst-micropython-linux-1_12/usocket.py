@@ -1,6 +1,7 @@
 """
 Module: 'usocket' on micropython-linux-1.12
 """
+
 # MCU: {'ver': '1.12', 'port': 'linux', 'arch': 'x64', 'sysname': 'unknown', 'release': '1.12.0', 'name': 'micropython', 'mpy': 2821, 'version': '1.12.0', 'machine': 'unknown', 'build': '', 'nodename': 'unknown', 'platform': 'linux', 'family': 'micropython'}
 # Stubber: 1.3.6
 AF_INET = 2
@@ -17,21 +18,27 @@ SO_ERROR = 4
 SO_KEEPALIVE = 9
 SO_LINGER = 13
 SO_REUSEADDR = 2
+
+
 def getaddrinfo():
     pass
+
 
 def inet_ntop():
     pass
 
+
 def inet_pton():
     pass
+
 
 def sockaddr():
     pass
 
 
 class socket:
-    ''
+    ""
+
     def accept():
         pass
 
@@ -85,4 +92,3 @@ class socket:
 
     def write():
         pass
-

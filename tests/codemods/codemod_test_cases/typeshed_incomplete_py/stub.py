@@ -22,11 +22,13 @@ e: float
 pi: float
 """the ratio of a circle's circumference to its diameter"""
 
+
 def cos(z) -> float:
     """
     Return the cosine of ``z``.
     """
     ...
+
 
 def exp(z) -> float:
     """
@@ -34,11 +36,13 @@ def exp(z) -> float:
     """
     ...
 
+
 def log(z) -> float:
     """
     Return the natural logarithm of ``z``.  The branch cut is along the negative real axis.
     """
     ...
+
 
 def log10(z) -> float:
     """
@@ -46,11 +50,13 @@ def log10(z) -> float:
     """
     ...
 
+
 def phase(z) -> float:
     """
     Returns the phase of the number ``z``, in the range (-pi, +pi].
     """
     ...
+
 
 def polar(z) -> Tuple:
     """
@@ -58,17 +64,20 @@ def polar(z) -> Tuple:
     """
     ...
 
+
 def rect(r, phi) -> float:
     """
     Returns the complex number with modulus ``r`` and phase ``phi``.
     """
     ...
 
+
 def sin(z) -> float:
     """
     Return the sine of ``z``.
     """
     ...
+
 
 def sqrt(z) -> Incomplete:
     """

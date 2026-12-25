@@ -1,5 +1,6 @@
 # docstrings
 
+
 @dataclass
 class Bar:
     "Class Docstring"

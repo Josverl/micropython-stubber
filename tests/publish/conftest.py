@@ -53,7 +53,6 @@ def isolated_publish_config(mocker: MockerFixture, tmp_path: Path, pytestconfig:
     return config
 
 
-
 @pytest.fixture
 def fake_package(request, mocker: MockerFixture, tmp_path: Path, pytestconfig: pytest.Config):
     """\
