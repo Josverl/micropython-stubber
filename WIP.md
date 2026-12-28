@@ -22,7 +22,7 @@
 
 ## Merge 
 
-- [ ] network : should proably not add 
+- [ ] network : should probably not add 
      - from .WLANWiPy import *
     - from .WIZNET5K import *
 
@@ -44,7 +44,7 @@
 
 Frozen modules
 - [ ] optimize the creation of stubs for the frozen modules. This is taken really long , 
-      and the same files are being processed multiple times as they are used for eavery board.
+      and the same files are being processed multiple times as they are used for every board.
       this should be cached and only processed once.
 
 
@@ -54,13 +54,13 @@ Frozen modules
 
  -[x] enrich cmdline : change to source and destination
 
- - [x]  enrich : File comments are dupllicated within the same file
+ - [x]  enrich : File comments are duplicated within the same file
     - likely cause : merge same commont from multiple source 
 
  -[x] enrich : TypeAlias are copied in multiple times `
   - likely cause : merge same typealias from multiple source files 
 
- -[x] enrich : `_rp2.submodules` recieve too many imports that cannot be resolved 
+ -[x] enrich : `_rp2.submodules` receive too many imports that cannot be resolved 
 
 - [x] during import - do not enhance the "u-module" stubs as this creates a tangle of incorrect imports 
     - there is already a list of u-modules in the stubber, so they should be simple to skip
