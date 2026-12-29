@@ -31,14 +31,26 @@ jobs:
         run: |
           python - <<'PY'
           import os
+          import ast
+          from pathlib import Path
           import tomllib
 
           with open("pyproject.toml", "rb") as pyproject_file:
               actual = tomllib.load(pyproject_file)["tool"]["bumpversion"]["current_version"]
 
           expected = os.environ["EXPECTED_VERSION"]
-          if actual != expected:
-              raise SystemExit(f"Requested version {expected!r}, but commit contains {actual!r}")
+          module = ast.parse(Path("src/stubber/__init__.py").read_text(encoding="utf-8"))
+          versions = [
+              ast.literal_eval(node.value)
+              for node in module.body
+              if isinstance(node, ast.Assign)
+              and any(isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets)
+          ]
+          if actual != expected or versions != [expected]:
+              raise SystemExit(
+                  f"Requested version {expected!r}, but commit contains "
+                  f"bumpversion={actual!r} and package version={versions!r}"
+              )
           PY
 
   build:
