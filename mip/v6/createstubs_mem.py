@@ -9,7 +9,7 @@
     - cross compilation, using mpy-cross,
       to avoid the compilation step on the micropython device
 
-This variant was generated from createstubs.py by micropython-stubber v1.29.3
+This variant was generated from createstubs.py by micropython-stubber v1.30.0
 """
 
 # Copyright (c) 2019-2024 Jos Verlinde
@@ -49,7 +49,7 @@ if not _is_low_mem_port:
     except ImportError:
         _has_inspect = False
 
-__version__ = "v1.29.3"
+__version__ = "v1.30.0"
 ENOENT = 2  # on most ports
 ENOMESSAGE = 44  # on pyscript
 _MAX_CLASS_LEVEL = 2  # Max class nesting
@@ -393,7 +393,7 @@ class Stubber:
                 )
                 # end with the __init__ method to make sure that the literals are defined
                 # Add __init__
-                s = indent + "    def __init__(self, *argv, **kwargs) -> None:\n"
+                s = indent + "    def __init__(self, *args, **kwargs) -> None:\n"
                 s += indent + "        ...\n\n"
                 fp.write(s)
             elif any(word in item_type_txt for word in ["method", "function", "closure"]):
