@@ -14,7 +14,6 @@ class SPI:
     the bus, if any).  If extra arguments are given, the bus is initialised.
     See ``init`` for parameters of initialisation.
     """
-
     LSB = 0  # type: int
     """set the first bit to be the least significant bit"""
     MSB = 1  # type: int
@@ -27,8 +26,7 @@ class SPI:
         """
         ...
 
-    def init(
-        self, baudrate=1000000, *, polarity=0, phase=0, bits=8, firstbit=MSB, sck=None, mosi=None, miso=None, pins: Optional[Tuple]
+    def init(self, baudrate=1000000, *, polarity=0, phase=0, bits=8, firstbit=MSB, sck=None, mosi=None, miso=None, pins: Optional[Tuple]
     ) -> None:
         """
         Initialise the SPI bus with the given parameters:
