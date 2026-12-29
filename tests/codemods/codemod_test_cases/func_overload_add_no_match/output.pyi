@@ -6,7 +6,6 @@ from typing import overload
 
 def bar(): ...
 
-
 @overload
 def foo(value: int) -> None:
     """
@@ -14,7 +13,6 @@ def foo(value: int) -> None:
     First overload
     """
     ...
-
 
 @overload
 def foo(value: None) -> str:

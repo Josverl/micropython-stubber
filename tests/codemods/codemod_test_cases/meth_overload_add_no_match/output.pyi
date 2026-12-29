@@ -6,7 +6,6 @@ from typing import overload
 
 class Parrot:
     def talk(): ...
-
     @overload
     def speak(number: int):
         """

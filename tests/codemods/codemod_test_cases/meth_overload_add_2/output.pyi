@@ -5,7 +5,6 @@ Overloaded methods
 from typing import overload
 
 class Parrot:
-
     @overload
     def speak(number: int):
         """
