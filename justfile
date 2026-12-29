@@ -77,12 +77,32 @@ build_stubs version="stable" *ARGS:
 [script]
 release bump="patch":
     # /// script
-    # requires-python = ">=3.9"
+    # requires-python = ">=3.13"
     # ///
+    import ast
+    import shutil
     import subprocess
+    import tomllib
+    from pathlib import Path
 
     def run(*args):
         subprocess.run(args, check=True)
+
+    def check_versions():
+        config = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+        expected = config["tool"]["bumpversion"]["current_version"]
+        module = ast.parse(Path("src/stubber/__init__.py").read_text(encoding="utf-8"))
+        versions = [
+            ast.literal_eval(node.value)
+            for node in module.body
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets)
+        ]
+        if versions != [expected]:
+            raise SystemExit(f"Package version {versions!r} does not match release version {expected!r}")
+
+    if not shutil.which("gh"):
+        raise SystemExit("GitHub CLI (gh) was not found on PATH. Install it and authenticate before releasing.")
 
     branch = subprocess.run(
         ["git", "branch", "--show-current"],
@@ -93,6 +113,17 @@ release bump="patch":
     if branch != "main":
         raise SystemExit(f"Releases must be run from main, not {branch or 'detached HEAD'}")
 
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    if status.strip():
+        raise SystemExit("Working tree is not clean. Commit or stash changes before releasing.")
+
+    run("gh", "auth", "status")
+    check_versions()
     run("uvx", "bump-my-version", "bump", "{{ bump }}")
 
     version = subprocess.run(
@@ -103,6 +134,7 @@ release bump="patch":
     ).stdout.strip()
 
     run("just", "variants")
+    check_versions()
     run("git", "add", "-A")
     run("git", "commit", "-m", f"Release v{version}")
 
@@ -114,12 +146,19 @@ release bump="patch":
     ).stdout.strip()
 
     run("git", "push", "origin", branch)
-    run(
-        "gh", "workflow", "run", "release.yml",
-        "--ref", branch,
-        "--field", f"version={version}",
-        "--field", f"commit={commit}",
-    )
+    try:
+        run(
+            "gh", "workflow", "run", "release.yml",
+            "--ref", branch,
+            "--field", f"version={version}",
+            "--field", f"commit={commit}",
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(
+            f"Release commit {commit} was pushed, but workflow dispatch failed: {exc}\n"
+            f"Dispatch release.yml manually with version={version} and commit={commit}; "
+            "do not rerun the release recipe."
+        ) from exc
 
 
 # publish the micropython-stubber package to pypi, using a token stored in the system keyring
