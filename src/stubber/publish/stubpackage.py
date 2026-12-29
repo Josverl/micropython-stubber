@@ -14,7 +14,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
-import sys
+import tomllib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
@@ -27,11 +27,6 @@ from libcst.helpers import get_full_name_for_node
 from mpflash.basicgit import get_git_describe
 
 from stubber.publish.helpers import get_module_docstring
-
-if sys.version_info >= (3, 11):
-    import tomllib  # type: ignore
-else:
-    import tomli as tomllib  # type: ignore
 
 from typing import NewType
 
