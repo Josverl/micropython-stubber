@@ -60,6 +60,9 @@ Typical local workflow:
 
 CI in micropython-stubs automates a similar flow via the `get-all-frozen` workflow.
 
+When a frozen stub collides with a richer merged stub during `stubber build`, the two are merged rather than
+overwritten; see [Colliding frozen stubs](frozen-stub-collisions).
+
 ## Postprocessing 
 
 You can run postprocessing for all stubs by running either of the two scripts.
