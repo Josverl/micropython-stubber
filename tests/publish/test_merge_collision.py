@@ -187,6 +187,180 @@ def scan(pins: Annotated[list["Pin"], "Label"], mode: L["Value"], /) -> "Pin": .
     assert 'def scan(pins: Annotated[list["Pin"], "Label"], mode: L["Value"], /) -> "Pin": ...' in result
 
 
+def test_type_alias_values_keep_forward_type_imports_not_metadata_or_literal_names():
+    frozen = ""
+    merged = """\
+from machine import Pin, Label
+import typing as type_module
+from typing import TypeAlias as TA, Literal as L, Annotated as A, Final
+_Pins: TA = list["Pin"]
+_Annotated: type_module.TypeAlias = A["Pin", "Label"]
+_Literal: TA = L["Label"]
+_Final: Final = "Label"
+type _ModernPins = list["Pin"]
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "from machine import Pin\n" in result
+    assert "from machine import Label" not in result
+    assert '_Pins: TA = list["Pin"]' in result
+    assert '_Annotated: type_module.TypeAlias = A["Pin", "Label"]' in result
+    assert '_Literal: TA = L["Label"]' in result
+    assert '_Final: Final = "Label"' in result
+    assert 'type _ModernPins = list["Pin"]' in result
+
+
+def test_guarded_declarations_and_their_dependencies_keep_original_branches():
+    frozen = "def scan(helper): ...\n"
+    merged = """\
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from machine import Pin
+    class Helper:
+        value: Pin
+else:
+    from host import Pin
+    class Helper:
+        value: Pin
+def scan(helper: Helper): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "helper: Helper" in result
+    assert "if TYPE_CHECKING:\n    from machine import Pin\n    class Helper:" in result
+    assert "else:\n    from host import Pin\n    class Helper:" in result
+    assert result.index("from typing import TYPE_CHECKING") < result.index("if TYPE_CHECKING:")
+
+
+def test_property_getter_and_setter_are_enriched_by_matching_accessor():
+    frozen = """\
+class Device:
+    @property
+    def value(self): ...
+    @value.setter
+    def value(self, new_value): ...
+"""
+    merged = """\
+class Device:
+    @property
+    def value(self) -> int: ...
+    @value.setter
+    def value(self, new_value: str) -> None: ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "@property\n    def value(self) -> int:" in result
+    assert "@value.setter\n    def value(self, new_value: str) -> None:" in result
+
+
+def test_property_merge_does_not_invent_setters_or_match_incompatible_accessors():
+    frozen = "class Device:\n    @property\n    def value(self): ...\n"
+    extra_setter = """\
+class Device:
+    @property
+    def value(self) -> int: ...
+    @value.setter
+    def value(self, new_value: str): ...
+"""
+    assert merge_sources(frozen, extra_setter) == "class Device:\n    @property\n    def value(self) -> int: ...\n"
+
+    async_accessor = "class Device:\n    @property\n    async def value(self) -> int: ...\n"
+    assert merge_sources(frozen, async_accessor) == frozen
+
+    decorated = """\
+class Device:
+    @property
+    @keep
+    def value(self) -> int: ...
+"""
+    assert merge_sources(frozen, decorated) == frozen
+
+
+def test_matching_import_is_upgraded_to_explicit_reexport():
+    frozen = "from misc import Visible\n"
+    merged = "from misc import Visible as Visible\n"
+
+    assert merge_sources(frozen, merged) == "from misc import Visible as Visible\n"
+
+
+def test_wildcard_imports_are_not_rewritten_or_copied():
+    frozen = "from legacy import *\n"
+    merged = "from machine import *\n"
+
+    assert merge_sources(frozen, merged) == frozen
+
+
+def test_conflicting_import_identity_skips_only_affected_enrichment():
+    frozen = """\
+from legacy import Pin
+def scan(pin, count): ...
+def update(value): ...
+"""
+    merged = """\
+from machine import Pin
+def scan(pin: Pin, count: int): ...
+def update(value: str): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "from legacy import Pin" in result
+    assert "from machine import Pin" not in result
+    assert "def scan(pin, count: int): ..." in result
+    assert "def update(value: str): ..." in result
+
+
+def test_guarded_alternate_imports_with_matching_identities_are_not_conflicts():
+    frozen = """\
+if sys.platform == "a":
+    from legacy import Pin
+else:
+    from machine import Pin
+def scan(pin): ...
+"""
+    merged = """\
+if sys.platform == "a":
+    from legacy import Pin
+else:
+    from machine import Pin
+def scan(pin: Pin): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "def scan(pin: Pin): ..." in result
+    assert result.count("from legacy import Pin") == 1
+    assert result.count("from machine import Pin") == 1
+
+
+def test_distinct_imports_in_disjoint_guard_branches_do_not_conflict():
+    frozen = """\
+import sys
+if sys.platform == "a":
+    from legacy import Pin
+def scan(helper): ...
+"""
+    merged = """\
+import sys
+if sys.platform == "a":
+    pass
+else:
+    from machine import Pin
+    class Helper:
+        value: Pin
+def scan(helper: Helper): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "helper: Helper" in result
+    assert 'if sys.platform == "a":\n    from legacy import Pin' in result
+    assert "else:\n    from machine import Pin\n    class Helper:" in result
+
+
 def test_imports_keep_their_guards_and_re_exports():
     frozen = "import sys\n\ndef scan(pin, alias): ...\n"
     merged = """\
