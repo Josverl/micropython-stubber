@@ -1,6 +1,6 @@
 import pytest
 
-from stubber import merge_config, stubs_from_docs
+from stubber import merge_config, stubs_from_docs, umodules
 from stubber.umodules import public_stub_names, write_umodule_stub
 
 
@@ -78,7 +78,8 @@ def test_write_umodule_stub_reexports_public_surface(tmp_path):
     )
 
 
-def test_write_umodule_stub_uses_package_stub_and_wildcard_fallback(tmp_path):
+def test_write_umodule_stub_uses_package_stub_and_wildcard_fallback(tmp_path, mocker):
+    warning = mocker.patch("stubber.umodules.log.warning", autospec=True)
     package = tmp_path / "json"
     package.mkdir()
     (package / "__init__.pyi").write_text("def loads(data: str) -> object: ...\n", encoding="utf-8")
@@ -88,6 +89,44 @@ def test_write_umodule_stub_uses_package_stub_and_wildcard_fallback(tmp_path):
     assert target.read_text(encoding="utf-8") == ("# This umodule is a MicroPython reference to json\nfrom json import loads as loads\n")
     fallback = write_umodule_stub(tmp_path, "missing")
     assert fallback.read_text(encoding="utf-8") == ("# This umodule is a MicroPython reference to missing\nfrom missing import *\n")
+    warning.assert_called_once()
+
+
+@pytest.mark.parametrize("relative_stub", ["array.pyi", "array/__init__.pyi"])
+def test_write_umodule_stub_uses_configured_stdlib_without_warning(tmp_path, mocker, relative_stub):
+    target = tmp_path / "merged"
+    target.mkdir()
+    publish = tmp_path / "custom-publish"
+    canonical = publish / "micropython-stdlib-stubs" / "stdlib" / relative_stub
+    canonical.parent.mkdir(parents=True)
+    canonical.write_text("class Array: ...\n", encoding="utf-8")
+    mocker.patch.object(umodules, "CONFIG", publish_path=publish)
+    warning = mocker.patch("stubber.umodules.log.warning", autospec=True)
+
+    alias = write_umodule_stub(target, "array")
+
+    assert alias.read_text(encoding="utf-8") == (
+        "# This umodule is a MicroPython reference to the stdlib module array\nfrom array import Array as Array\n"
+    )
+    warning.assert_not_called()
+
+
+def test_write_umodule_stub_prefers_target_then_source_over_stdlib(tmp_path, mocker):
+    target, source, publish = (tmp_path / name for name in ("target", "source", "publish"))
+    stdlib = publish / "micropython-stdlib-stubs" / "stdlib"
+    mocker.patch.object(umodules, "CONFIG", publish_path=publish)
+    for folder, declaration in ((target, "Local"), (source, "Documented"), (stdlib, "Shared")):
+        folder.mkdir(parents=True)
+        (folder / "array.pyi").write_text(f"class {declaration}: ...\n", encoding="utf-8")
+
+    alias = write_umodule_stub(target, "array", source_folder=source)
+    assert alias.read_text(encoding="utf-8") == "# This umodule is a MicroPython reference to array\nfrom array import Local as Local\n"
+
+    (target / "array.pyi").unlink()
+    alias = write_umodule_stub(target, "array", source_folder=source)
+    assert alias.read_text(encoding="utf-8") == (
+        "# This umodule is a MicroPython reference to array\nfrom array import Documented as Documented\n"
+    )
 
 
 def test_recreate_umodules_replaces_package_alias(monkeypatch, tmp_path):
@@ -164,6 +203,7 @@ def test_docstub_aliases_include_reference_reexports(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     from click.testing import CliRunner
+
     from stubber.commands import get_docstubs_cmd as command
 
     destination = tmp_path / "stubs"

@@ -95,6 +95,10 @@ own stub after relocation. The enriched MicroPython declarations are preserved.
 ### U-module aliases
 
 U-module aliases explicitly re-export the public names of their canonical stubs.
+When a canonical stub is absent from the target and optional source folders,
+the generator checks `micropython-stdlib-stubs/stdlib` under the configured
+publish root. The alias header identifies a shared stdlib target, and the
+missing-stub warning is only emitted if that lookup also fails.
 Declare imported public names using explicit re-exports, such as
 `from .core import run as run`. Documentation and merged-stub generation refresh
 aliases after enrichment, so the aliases include newly added canonical exports.

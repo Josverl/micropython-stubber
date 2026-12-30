@@ -1,9 +1,13 @@
 """Generate MicroPython u-module alias stubs."""
 
+from __future__ import annotations
+
 import ast
 from pathlib import Path
 
-from mpflash.logger import log
+from loguru import logger as log
+
+from stubber.utils.config import CONFIG
 
 
 def _public_name(name: str) -> bool:
@@ -82,11 +86,18 @@ def _canonical_stub(module_name: str, folders: tuple[Path, ...]) -> Path | None:
 
 
 def write_umodule_stub(target_folder: Path, module_name: str, *, source_folder: Path | None = None) -> Path:
-    """Write a u-module stub that explicitly re-exports its canonical module."""
+    """Re-export the canonical stub from the target, source, or shared stdlib, in that order."""
     target = target_folder / f"u{module_name}.pyi"
-    lines = [f"# This umodule is a MicroPython reference to {module_name}"]
+    reference = module_name
     folders = (target_folder,) if source_folder is None else (target_folder, source_folder)
     canonical = _canonical_stub(module_name, folders)
+    if canonical is None:
+        stdlib = CONFIG.publish_path / "micropython-stdlib-stubs" / "stdlib"
+        canonical = _canonical_stub(module_name, (stdlib,))
+        if canonical is not None:
+            reference = f"the stdlib module {module_name}"
+
+    lines = [f"# This umodule is a MicroPython reference to {reference}"]
     if canonical is None:
         log.warning(f"Canonical stub for {module_name} not found in {target_folder}; using a wildcard alias")
         lines.append(f"from {module_name} import *")
