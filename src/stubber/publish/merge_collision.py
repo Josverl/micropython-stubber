@@ -682,6 +682,40 @@ class _Merger:
             alternative = extra.orelse
         return base.with_changes(body=body or base.body, orelse=alternative)
 
+    def _merge_guarded_suite(self, suite: cst.BaseSuite, extra_groups: dict[str, list[_Statement]], *, has_bases: bool) -> cst.BaseSuite:
+        """Enrich declarations inside a frozen guard without lifting them out of it."""
+        body = _suite_body(suite)
+        groups = _by_name(body)
+        result: list[_Statement] = []
+        done: set[str] = set()
+        for statement in body:
+            name = _name_of(statement)
+            if name in extra_groups:
+                if name not in done:
+                    done.add(name)
+                    result.extend(self.group(groups[name], extra_groups[name]))
+            elif isinstance(statement, cst.If):
+                result.append(self._merge_guarded_if(statement, extra_groups, has_bases=has_bases))
+            else:
+                result.append(statement)
+        if len(result) == len(body) and all(old is new for old, new in zip(body, result)):
+            return suite
+        if isinstance(suite, cst.SimpleStatementSuite) and all(isinstance(statement, cst.SimpleStatementLine) for statement in result):
+            return suite.with_changes(body=[small for line in result for small in cst.ensure_type(line, cst.SimpleStatementLine).body])
+        block = suite if isinstance(suite, cst.IndentedBlock) else cst.IndentedBlock(body=[])
+        return block.with_changes(body=result)
+
+    def _merge_guarded_if(self, statement: cst.If, extra_groups: dict[str, list[_Statement]], *, has_bases: bool) -> cst.If:
+        body = self._merge_guarded_suite(statement.body, extra_groups, has_bases=has_bases)
+        alternative = statement.orelse
+        if isinstance(alternative, cst.If):
+            alternative = self._merge_guarded_if(alternative, extra_groups, has_bases=has_bases)
+        elif isinstance(alternative, cst.Else):
+            alternative = alternative.with_changes(body=self._merge_guarded_suite(alternative.body, extra_groups, has_bases=has_bases))
+        if body is statement.body and alternative is statement.orelse:
+            return statement
+        return statement.with_changes(body=body, orelse=alternative)
+
     def body(self, base: Sequence[_Statement], extra: Sequence[_Statement], *, has_bases: bool = False) -> list[_Statement]:
         """Merge matching declarations, then append missing ones.
 
@@ -691,6 +725,7 @@ class _Merger:
         base_groups = _by_name(base)
         extra_groups = _by_name(extra)
         imported = _imported_names(base)
+        guarded_names = {name for name, _, guard in _declaration_groups(base) if guard}
 
         result: list[_Statement] = []
         done: set[str] = set()
@@ -720,7 +755,7 @@ class _Merger:
                 result.extend(self.group(base_groups[name], extra_groups[name]))
 
         for name, group in extra_groups.items():
-            if name in base_groups or name in imported:
+            if name in base_groups or name in imported or name in guarded_names:
                 continue
             if any(self.references.has_conflict(statement) for statement in group):
                 continue
@@ -730,7 +765,10 @@ class _Merger:
             result.extend(group)
             for statement in group:
                 statement.visit(self.references)
-        return result
+        return [
+            self._merge_guarded_if(statement, extra_groups, has_bases=has_bases) if isinstance(statement, cst.If) else statement
+            for statement in result
+        ]
 
     def klass(self, base: cst.ClassDef, extra: cst.ClassDef) -> cst.ClassDef:
         """Merge class members and add typing bases only if no base or metaclass is declared."""
