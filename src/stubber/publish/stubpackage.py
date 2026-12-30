@@ -76,6 +76,38 @@ def _alternate_stub_layout(path: Path) -> "Path | None":
     return path.parent.with_name(f"{path.parent.name}.pyi") if path.parent.name else None
 
 
+def _readme_manifest_row(origin: str, path: Path) -> "str | None":
+    try:
+        with path.open(encoding="utf-8") as file:
+            manifest = json.load(file)
+    except FileNotFoundError:
+        return None
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        log.warning(f"Invalid stub manifest {path}: {exc}")
+        return None
+
+    firmware = manifest.get("firmware") if isinstance(manifest, dict) else None
+    if not isinstance(firmware, dict) or not all(
+        isinstance(firmware.get(key), str) and firmware[key] for key in ("family", "port", "version")
+    ):
+        log.warning(f"Invalid stub manifest {path}: missing firmware family, port, or version")
+        return None
+
+    board = firmware.get("board") or firmware.get("machine") or "-"
+    if origin in ("Documentation", "Core"):
+        board = "-"
+    if not isinstance(board, str):
+        log.warning(f"Invalid stub manifest {path}: board must be a string")
+        return None
+    try:
+        version = clean_version(firmware["version"])
+    except ValueError as exc:
+        log.warning(f"Invalid stub manifest {path}: {exc}")
+        return None
+    fields = (origin, firmware["family"], firmware["port"], board, version)
+    return " | ".join(field.replace("|", r"\|").replace("\n", " ") for field in fields)
+
+
 def get_top_level_names(source: str) -> Set[str]:
     """
     Get names of top-level class/function/variable definitions from Python or stub source.
@@ -711,54 +743,41 @@ class Builder(VersionedPackage):
          - with a list of all included stub folders added to it (not the individual stub-files)
         """
         # read the readme file and update the version and description
-        with open(CONFIG.template_path / "README.md", "r") as f:
+        with open(CONFIG.template_path / "README.md", "r", encoding="utf-8") as f:
             TEMPLATE_README = f.read()
 
-        # add a readme with the names of the stub-folders
-
-        # read informations from firmware_stubs.json
-        firmware_stubs = {}
-        doc_stubs = {}
-        core_stubs = {}
-        try:
-            with open(self.package_path / "firmware_stubs.json", "r") as f:
-                firmware_stubs = json.load(f)
-            with open(self.package_path / "doc_stubs.json", "r") as f:
-                doc_stubs = json.load(f)
-            with open(self.package_path / "modules.json", "r") as f:
-                core_stubs = json.load(f)
-        except FileNotFoundError:
-            pass
+        rows = []
+        for stub_type, folder in self.stub_sources:
+            source_path = CONFIG.stub_path / folder
+            if stub_type in (StubSource.MERGED, StubSource.FIRMWARE):
+                firmware_path = source_path / "firmware_stubs.json"
+                if stub_type == StubSource.FIRMWARE and not firmware_path.exists():
+                    firmware_path = source_path / "modules.json"
+                manifests = [("Firmware", firmware_path), ("Documentation", source_path / "doc_stubs.json")]
+            elif stub_type == StubSource.DOC:
+                manifests = [("Documentation", source_path / "modules.json")]
+            elif stub_type == StubSource.FROZEN:
+                manifests = [("Frozen", source_path / "modules.json")]
+            elif stub_type == StubSource.CORE:
+                manifests = [("Core", source_path / "modules.json")]
+            else:
+                continue
+            for origin, path in manifests:
+                if row := _readme_manifest_row(origin, path):
+                    rows.append(row)
 
         # Prettify this by merging with template text
-        with open(self.package_path / "README.md", "w") as f:
+        with open(self.package_path / "README.md", "w", encoding="utf-8") as f:
             f.write(f"# {self.package_name}\n\n")
             f.write(TEMPLATE_README)
             f.write("Included stubs:\n")
             for name, folder in self.stub_sources:
                 f.write(f"* {name} from `stubs/{Path(folder).as_posix()}`\n")
 
-            f.write("\n\n")
-            f.write("origin | Family | Port | Board | Version\n")
-            f.write("-------|--------|------|-------|--------\n")
-            try:
-                f.write(
-                    f"Firmware | {firmware_stubs['firmware']['family']} | {firmware_stubs['firmware']['port']} | {firmware_stubs['firmware']['machine']} | {clean_version(firmware_stubs['firmware']['version'])} \n"
-                )
-            except Exception:
-                pass
-            try:
-                f.write(
-                    f"Documentation | {doc_stubs['firmware']['family']} | {doc_stubs['firmware']['port']} | - | {clean_version(doc_stubs['firmware']['version'])} \n"
-                )
-            except Exception:
-                pass
-            try:
-                f.write(
-                    f"Core | {core_stubs['firmware']['family']} | {core_stubs['firmware']['port']} | - | {clean_version(core_stubs['firmware']['version'])} \n"
-                )
-            except Exception:
-                pass
+            if rows:
+                f.write("\n\norigin | Family | Port | Board | Version\n")
+                f.write("-------|--------|------|-------|--------\n")
+                f.write("\n".join(rows) + "\n")
 
 
 class PoetryBuilder(Builder):

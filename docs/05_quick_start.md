@@ -126,6 +126,9 @@ stubber build --port esp32 --board ESP32_GENERIC --version stable
 ```
 
 The resulting stub package is placed under `publish/`.
+Its README lists the selected stub folders and, when their manifests are available,
+the firmware, documentation, and frozen-stub provenance. Sources without metadata
+are omitted from the table.
 
 ## Step 8 – Verify the stubs locally
 

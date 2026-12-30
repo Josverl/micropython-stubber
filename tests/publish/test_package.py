@@ -1,6 +1,7 @@
 # sourcery skip: require-parameter-annotation, require-return-annotation
 """Test the package creation and manipulation"""
 
+import json
 from collections.abc import Iterable
 from pathlib import Path
 from zipfile import ZipFile
@@ -205,6 +206,97 @@ def create_synthetic_package(
         version="v1.24.1",
         stub_sources=list(sources),
     )
+
+
+def test_readme_uses_selected_source_manifests(tmp_path, pytestconfig, mocker):
+    merged, frozen, core = Path("merged"), Path("frozen"), Path("core")
+    package = create_synthetic_package(
+        tmp_path, pytestconfig, mocker, [(StubSource.MERGED, merged), (StubSource.FROZEN, frozen), (StubSource.CORE, core)]
+    )
+    for source in (merged, frozen, core):
+        (tmp_path / "stubs" / source).mkdir()
+    manifests = {
+        merged / "firmware_stubs.json": {"family": "micropython", "port": "rp2", "board": "RPI_PICO_W", "version": "1.29.0"},
+        merged / "doc_stubs.json": {"family": "micropython", "port": "-", "version": "v1.29.0"},
+        frozen / "modules.json": {"family": "micropython", "port": "rp2", "board": "GENERIC", "version": "v1.29.0"},
+    }
+    for path, firmware in manifests.items():
+        (tmp_path / "stubs" / path).write_text(json.dumps({"firmware": firmware}), encoding="utf-8")
+    (package.package_path / "firmware_stubs.json").write_text('{"firmware": {"family": "stale"}}', encoding="utf-8")
+
+    package.update_package_files()
+
+    readme = (package.package_path / "README.md").read_text(encoding="utf-8")
+    assert "Firmware | micropython | rp2 | RPI_PICO_W | v1.29.0" in readme
+    assert "Documentation | micropython | - | - | v1.29.0" in readme
+    assert "Frozen | micropython | rp2 | GENERIC | v1.29.0" in readme
+    assert "Core |" not in readme
+    assert "stale" not in readme
+    assert not (package.package_path / "doc_stubs.json").exists()
+
+
+def test_readme_supports_legacy_firmware_and_independent_manifests(tmp_path, pytestconfig, mocker):
+    firmware, doc, core = Path("firmware"), Path("doc"), Path("core")
+    package = create_synthetic_package(
+        tmp_path, pytestconfig, mocker, [(StubSource.FIRMWARE, firmware), (StubSource.DOC, doc), (StubSource.CORE, core)]
+    )
+    for source in (firmware, doc, core):
+        (tmp_path / "stubs" / source).mkdir()
+    (tmp_path / "stubs" / firmware / "modules.json").write_text(
+        json.dumps({"firmware": {"family": "micropython", "port": "rp2", "machine": "Pico with RP2040", "version": "1.18"}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "stubs" / doc / "modules.json").write_text(
+        json.dumps({"firmware": {"family": "micropython", "port": "-", "version": "v1.18"}}), encoding="utf-8"
+    )
+    (tmp_path / "stubs" / core / "modules.json").write_text(
+        json.dumps({"firmware": {"family": "micropython", "port": "rp2", "version": "v1.18"}}), encoding="utf-8"
+    )
+
+    package.update_package_files()
+
+    readme = (package.package_path / "README.md").read_text(encoding="utf-8")
+    assert "Firmware | micropython | rp2 | Pico with RP2040 | v1.18" in readme
+    assert "Documentation | micropython | - | - | v1.18" in readme
+    assert "Core | micropython | rp2 | - | v1.18" in readme
+
+
+def test_readme_omits_empty_table_and_warns_for_invalid_manifest(tmp_path, pytestconfig, mocker):
+    merged = Path("merged")
+    package = create_synthetic_package(tmp_path, pytestconfig, mocker, [(StubSource.MERGED, merged)])
+    source = tmp_path / "stubs" / merged
+    source.mkdir()
+    (source / "doc_stubs.json").write_text("{invalid", encoding="utf-8")
+    warning = mocker.patch("stubber.publish.stubpackage.log.warning")
+
+    package.update_package_files()
+
+    readme = (package.package_path / "README.md").read_text(encoding="utf-8")
+    assert "origin | Family | Port | Board | Version" not in readme
+    assert "Merged stubs from `stubs/merged`" in readme
+    warning.assert_called_once()
+    assert "doc_stubs.json" in str(warning.call_args)
+
+
+def test_readme_renders_valid_manifest_when_another_is_missing_or_invalid(tmp_path, pytestconfig, mocker):
+    merged, frozen = Path("merged"), Path("frozen")
+    package = create_synthetic_package(tmp_path, pytestconfig, mocker, [(StubSource.MERGED, merged), (StubSource.FROZEN, frozen)])
+    for source in (merged, frozen):
+        (tmp_path / "stubs" / source).mkdir()
+    (tmp_path / "stubs" / merged / "doc_stubs.json").write_text(
+        json.dumps({"firmware": {"family": "micropython", "port": "-", "version": "v1.29.0"}}), encoding="utf-8"
+    )
+    (tmp_path / "stubs" / frozen / "modules.json").write_text('{"firmware": {}}', encoding="utf-8")
+    warning = mocker.patch("stubber.publish.stubpackage.log.warning")
+
+    package.update_package_files()
+
+    readme = (package.package_path / "README.md").read_text(encoding="utf-8")
+    assert "Documentation | micropython | - | - | v1.29.0" in readme
+    assert "Firmware |" not in readme
+    assert "Frozen |" not in readme
+    warning.assert_called_once()
+    assert "modules.json" in str(warning.call_args)
 
 
 def test_stdlib_shadowing_stubs_use_canonical_layout(tmp_path, pytestconfig, mocker):
