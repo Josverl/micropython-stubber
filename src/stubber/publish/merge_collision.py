@@ -43,6 +43,8 @@ _STRING_VALUE_FORMS = {"Literal", "Annotated"}
 _TYPE_ALIAS_NAMES = {"TypeAlias"}
 _Statement = Union[cst.SimpleStatementLine, cst.BaseCompoundStatement]
 _Import = Union[cst.Import, cst.ImportFrom]
+_Guard = tuple[tuple[str, bool], ...]
+_Declarations = dict[str, list[tuple[list[_Statement], _Guard]]]
 
 
 def _is_typed(annotation: cst.Annotation | None) -> TypeGuard[cst.Annotation]:
@@ -246,24 +248,27 @@ def _import_identity(node: _Import, alias: cst.ImportAlias) -> tuple[str, ...]:
     )
 
 
-_Guard = tuple[tuple[str, bool], ...]
-
-
-def _guarded_imports(statements: Sequence[_Statement], guard: _Guard = ()) -> Iterator[tuple[str, tuple[str, ...], _Guard]]:
-    """Yield imports with their binding identity and the conditions that guard them."""
+def _guarded_import_aliases(statements: Sequence[_Statement], guard: _Guard = ()) -> Iterator[tuple[_Import, cst.ImportAlias, _Guard]]:
+    """Yield imported aliases with their conditions, including `else` branches."""
     for statement in statements:
         if isinstance(statement, cst.SimpleStatementLine):
             for node in statement.body:
                 if isinstance(node, (cst.Import, cst.ImportFrom)) and not isinstance(node.names, cst.ImportStar):
                     for alias in node.names:
-                        yield _import_binding(alias), _import_identity(node, alias), guard
+                        yield node, alias, guard
         elif isinstance(statement, cst.If):
             condition = cst.Module([]).code_for_node(statement.test)
-            yield from _guarded_imports(_suite_body(statement.body), (*guard, (condition, True)))
+            yield from _guarded_import_aliases(_suite_body(statement.body), (*guard, (condition, True)))
             if isinstance(statement.orelse, cst.If):
-                yield from _guarded_imports([statement.orelse], (*guard, (condition, False)))
+                yield from _guarded_import_aliases([statement.orelse], (*guard, (condition, False)))
             elif statement.orelse is not None:
-                yield from _guarded_imports(_suite_body(statement.orelse.body), (*guard, (condition, False)))
+                yield from _guarded_import_aliases(_suite_body(statement.orelse.body), (*guard, (condition, False)))
+
+
+def _guarded_imports(statements: Sequence[_Statement], guard: _Guard = ()) -> Iterator[tuple[str, tuple[str, ...], _Guard]]:
+    """Yield imports with their binding identity and the conditions that guard them."""
+    for node, alias, path in _guarded_import_aliases(statements, guard):
+        yield _import_binding(alias), _import_identity(node, alias), path
 
 
 def _guards_overlap(left: _Guard, right: _Guard) -> bool:
@@ -297,38 +302,80 @@ def _import_conflicts(base: Sequence[_Statement], extra: Sequence[_Statement]) -
     }
 
 
-class _ReexportUpgrader(cst.CSTTransformer):
-    """Upgrade matching plain imports when the extra stub explicitly re-exports them."""
+def _upgrade_import(
+    node: _Import,
+    guard: _Guard,
+    exports: Sequence[tuple[tuple[str, ...], str, cst.AsName, _Guard]],
+) -> _Import:
+    if isinstance(node.names, cst.ImportStar):
+        return node
+    aliases = []
+    for alias in node.names:
+        binding = _import_binding(alias)
+        asname = next(
+            (
+                export_asname
+                for identity, export_binding, export_asname, export_guard in exports
+                if alias.asname is None
+                and identity == _import_identity(node, alias)
+                and export_binding == binding
+                and _guard_covers(export_guard, guard)
+            ),
+            None,
+        )
+        aliases.append(alias.with_changes(asname=asname) if asname is not None else alias)
+    return node.with_changes(names=aliases)
 
-    def __init__(self, exports: dict[tuple[tuple[str, ...], str], cst.AsName]) -> None:
-        self.exports = exports
 
-    def _upgrade(self, node: _Import) -> _Import:
-        if isinstance(node.names, cst.ImportStar):
-            return node
-        aliases = []
-        for alias in node.names:
-            binding = _import_binding(alias)
-            asname = self.exports.get((_import_identity(node, alias), binding)) if alias.asname is None else None
-            aliases.append(alias.with_changes(asname=asname) if asname is not None else alias)
-        return node.with_changes(names=aliases)
+def _upgrade_suite(
+    suite: cst.BaseSuite,
+    guard: _Guard,
+    exports: Sequence[tuple[tuple[str, ...], str, cst.AsName, _Guard]],
+) -> cst.BaseSuite:
+    if isinstance(suite, cst.SimpleStatementSuite):
+        body = [_upgrade_small_statement(small, guard, exports) for small in suite.body]
+        return suite.with_changes(body=body)
+    block = cst.ensure_type(suite, cst.IndentedBlock)
+    body = [_upgrade_statement(statement, guard, exports) for statement in block.body]
+    return block.with_changes(body=body)
 
-    def leave_Import(self, original_node: cst.Import, updated_node: cst.Import) -> cst.Import:
-        return cst.ensure_type(self._upgrade(updated_node), cst.Import)
 
-    def leave_ImportFrom(self, original_node: cst.ImportFrom, updated_node: cst.ImportFrom) -> cst.ImportFrom:
-        return cst.ensure_type(self._upgrade(updated_node), cst.ImportFrom)
+def _upgrade_small_statement(
+    statement: cst.BaseSmallStatement,
+    guard: _Guard,
+    exports: Sequence[tuple[tuple[str, ...], str, cst.AsName, _Guard]],
+) -> cst.BaseSmallStatement:
+    if isinstance(statement, (cst.Import, cst.ImportFrom)):
+        return _upgrade_import(statement, guard, exports)
+    return statement
+
+
+def _upgrade_statement(
+    statement: cst.BaseStatement,
+    guard: _Guard,
+    exports: Sequence[tuple[tuple[str, ...], str, cst.AsName, _Guard]],
+) -> cst.BaseStatement:
+    if isinstance(statement, cst.SimpleStatementLine):
+        return statement.with_changes(body=[_upgrade_small_statement(small, guard, exports) for small in statement.body])
+    if isinstance(statement, cst.If):
+        condition = cst.Module([]).code_for_node(statement.test)
+        body = _upgrade_suite(statement.body, (*guard, (condition, True)), exports)
+        alternative = statement.orelse
+        if isinstance(alternative, cst.If):
+            alternative = cst.ensure_type(_upgrade_statement(alternative, (*guard, (condition, False)), exports), cst.If)
+        elif alternative is not None:
+            alternative = alternative.with_changes(body=_upgrade_suite(alternative.body, (*guard, (condition, False)), exports))
+        return statement.with_changes(body=body, orelse=alternative)
+    return statement
 
 
 def _upgrade_reexports(base: cst.Module, extra: cst.Module) -> cst.Module:
-    exports: dict[tuple[tuple[str, ...], str], cst.AsName] = {}
-    for node in _imports(extra.body):
-        if isinstance(node.names, cst.ImportStar):
-            continue
-        for alias in node.names:
-            if alias.asname is not None and _import_binding(alias) == alias.evaluated_name:
-                exports[(_import_identity(node, alias), _import_binding(alias))] = alias.asname
-    return base.visit(_ReexportUpgrader(exports))
+    exports = [
+        (_import_identity(node, alias), _import_binding(alias), alias.asname, guard)
+        for node, alias, guard in _guarded_import_aliases(extra.body)
+        if alias.asname is not None and _import_binding(alias) == alias.evaluated_name
+    ]
+    return base.with_changes(body=[_upgrade_statement(statement, (), exports) for statement in base.body])
 
 
 def _imported_names(statements: Sequence[_Statement]) -> set[str]:
@@ -458,6 +505,29 @@ def _by_name(body: Sequence[_Statement]) -> dict[str, list[_Statement]]:
     return result
 
 
+def _declaration_groups(body: Sequence[_Statement], guard: _Guard = ()) -> Iterator[tuple[str, list[_Statement], _Guard]]:
+    """Yield declarations at module/class scope and inside every `if` branch."""
+    for name, group in _by_name(body).items():
+        yield name, group, guard
+    for statement in body:
+        if not isinstance(statement, cst.If):
+            continue
+        condition = cst.Module([]).code_for_node(statement.test)
+        yield from _declaration_groups(_suite_body(statement.body), (*guard, (condition, True)))
+        if isinstance(statement.orelse, cst.If):
+            yield from _declaration_groups([statement.orelse], (*guard, (condition, False)))
+        elif statement.orelse is not None:
+            yield from _declaration_groups(_suite_body(statement.orelse.body), (*guard, (condition, False)))
+
+
+def _declarations(body: Sequence[_Statement]) -> _Declarations:
+    """Group declarations by name while retaining their enclosing guard paths."""
+    result: _Declarations = {}
+    for name, group, guard in _declaration_groups(body):
+        result.setdefault(name, []).append((group, guard))
+    return result
+
+
 def _property_accessor(func: cst.FunctionDef) -> tuple[tuple[str, str], cst.Decorator] | None:
     """Return a property's accessor role and the decorator that defines it."""
     for decorator in func.decorators:
@@ -582,6 +652,36 @@ class _Merger:
             return extra
         return base
 
+    def _merge_suite(self, base: cst.BaseSuite | None, extra: cst.BaseSuite | None, *, has_bases: bool) -> cst.BaseSuite | None:
+        """Merge corresponding guarded suites without changing the frozen suite shape."""
+        if base is None:
+            return extra
+        if extra is None:
+            return base
+        base_body = _suite_body(base)
+        merged = self.body(base_body, _suite_body(extra), has_bases=has_bases)
+        if len(merged) == len(base_body) and all(old is new for old, new in zip(base_body, merged)):
+            return base
+        if isinstance(base, cst.SimpleStatementSuite) and all(isinstance(s, cst.SimpleStatementLine) for s in merged):
+            return base.with_changes(body=[small for line in merged for small in cst.ensure_type(line, cst.SimpleStatementLine).body])
+        block = base if isinstance(base, cst.IndentedBlock) else cst.IndentedBlock(body=[])
+        return block.with_changes(body=merged)
+
+    def _merge_if(self, base: cst.If, extra: cst.If, *, has_bases: bool) -> cst.If:
+        """Merge matching conditional declarations while retaining their frozen guards."""
+        body = self._merge_suite(base.body, extra.body, has_bases=has_bases)
+        alternative = base.orelse
+        if isinstance(base.orelse, cst.If) and isinstance(extra.orelse, cst.If):
+            if base.orelse.test.deep_equals(extra.orelse.test):
+                alternative = self._merge_if(base.orelse, extra.orelse, has_bases=has_bases)
+        elif base.orelse is not None and extra.orelse is not None:
+            if isinstance(base.orelse, cst.Else) and isinstance(extra.orelse, cst.Else):
+                merged_else = self._merge_suite(base.orelse.body, extra.orelse.body, has_bases=has_bases)
+                alternative = base.orelse.with_changes(body=merged_else)
+        elif base.orelse is None and extra.orelse is not None:
+            alternative = extra.orelse
+        return base.with_changes(body=body or base.body, orelse=alternative)
+
     def body(self, base: Sequence[_Statement], extra: Sequence[_Statement], *, has_bases: bool = False) -> list[_Statement]:
         """Merge matching declarations, then append missing ones.
 
@@ -594,9 +694,26 @@ class _Merger:
 
         result: list[_Statement] = []
         done: set[str] = set()
+        matched_conditionals: set[int] = set()
         for statement in base:
             name = _name_of(statement)
-            if name is None or name not in extra_groups:
+            if isinstance(statement, cst.If):
+                match_index = next(
+                    (
+                        index
+                        for index, candidate in enumerate(extra)
+                        if index not in matched_conditionals
+                        and isinstance(candidate, cst.If)
+                        and statement.test.deep_equals(candidate.test)
+                    ),
+                    None,
+                )
+                if match_index is None:
+                    result.append(statement)
+                else:
+                    matched_conditionals.add(match_index)
+                    result.append(self._merge_if(statement, cst.ensure_type(extra[match_index], cst.If), has_bases=has_bases))
+            elif name is None or name not in extra_groups:
                 result.append(statement)
             elif name not in done:
                 done.add(name)
@@ -623,7 +740,30 @@ class _Merger:
             for arg in bases:
                 arg.visit(self.references)
         base_body = _suite_body(base.body)
-        merged = self.body(base_body, _suite_body(extra.body), has_bases=bool(bases))
+        extra_body = _suite_body(extra.body)
+        merged = self.body(base_body, extra_body, has_bases=bool(bases))
+        base_imports = list(_guarded_imports(base_body))
+        base_declarations = _declarations(merged)
+        declaration_names = set(_by_name(merged))
+        while True:
+            used = self.references.names.copy()
+            guarded = _select_imports(
+                extra_body,
+                used,
+                base_imports,
+                self.references.conflicts,
+                self.references.forms,
+                declaration_names,
+                base_declarations,
+                self,
+            )
+            for statement in guarded:
+                for condition in m.findall(statement, m.If()):
+                    cst.ensure_type(condition, cst.If).test.visit(self.references)
+                _visit_guarded_declarations([statement], self.references)
+            if self.references.names == used:
+                break
+        merged.extend(guarded)
         if len(merged) == len(base_body) and all(a is b for a, b in zip(merged, base_body)):
             return base if bases is base.bases else base.with_changes(bases=bases)
         block = base.body if isinstance(base.body, cst.IndentedBlock) else cst.IndentedBlock(body=[])
@@ -647,10 +787,24 @@ def _select_suite(
     base_imports: Sequence[tuple[str, tuple[str, ...], _Guard]],
     conflicts: set[str],
     forms: dict[str, str],
+    declaration_names: set[str],
+    base_declarations: _Declarations,
+    merger: _Merger,
     guard: _Guard,
 ) -> cst.BaseSuite | None:
     """Filter a guarded suite to needed imports and declarations."""
-    body = _select_imports(_suite_body(suite), needed, base_imports, conflicts, forms, guard, include_declarations=True)
+    body = _select_imports(
+        _suite_body(suite),
+        needed,
+        base_imports,
+        conflicts,
+        forms,
+        declaration_names,
+        base_declarations,
+        merger,
+        guard,
+        include_declarations=True,
+    )
     if not body:
         return None
     if isinstance(suite, cst.SimpleStatementSuite):
@@ -664,18 +818,51 @@ def _select_if(
     base_imports: Sequence[tuple[str, tuple[str, ...], _Guard]],
     conflicts: set[str],
     forms: dict[str, str],
+    declaration_names: set[str],
+    base_declarations: _Declarations,
+    merger: _Merger,
     guard: _Guard = (),
 ) -> cst.If | None:
     """Keep needed imports and declarations under their original guards and branches."""
     if _UsedNames(forms, conflicts).has_conflict(node.test):
         return None
     condition = cst.Module([]).code_for_node(node.test)
-    body = _select_suite(node.body, needed, base_imports, conflicts, forms, (*guard, (condition, True)))
+    body = _select_suite(
+        node.body,
+        needed,
+        base_imports,
+        conflicts,
+        forms,
+        declaration_names,
+        base_declarations,
+        merger,
+        (*guard, (condition, True)),
+    )
     alternative = node.orelse
     if isinstance(alternative, cst.If):
-        alternative = _select_if(alternative, needed, base_imports, conflicts, forms, (*guard, (condition, False)))
+        alternative = _select_if(
+            alternative,
+            needed,
+            base_imports,
+            conflicts,
+            forms,
+            declaration_names,
+            base_declarations,
+            merger,
+            (*guard, (condition, False)),
+        )
     elif alternative is not None:
-        other_body = _select_suite(alternative.body, needed, base_imports, conflicts, forms, (*guard, (condition, False)))
+        other_body = _select_suite(
+            alternative.body,
+            needed,
+            base_imports,
+            conflicts,
+            forms,
+            declaration_names,
+            base_declarations,
+            merger,
+            (*guard, (condition, False)),
+        )
         alternative = alternative.with_changes(body=other_body) if other_body is not None else None
     if body is None and alternative is None:
         return None
@@ -689,6 +876,9 @@ def _select_imports(
     base_imports: Sequence[tuple[str, tuple[str, ...], _Guard]],
     conflicts: set[str],
     forms: dict[str, str],
+    declaration_names: set[str],
+    base_declarations: _Declarations,
+    merger: _Merger,
     guard: _Guard = (),
     *,
     include_declarations: bool = False,
@@ -697,7 +887,17 @@ def _select_imports(
     selected: list[_Statement] = []
     for statement in statements:
         if isinstance(statement, cst.If):
-            if selected_guard := _select_if(statement, needed, base_imports, conflicts, forms, guard):
+            if selected_guard := _select_if(
+                statement,
+                needed,
+                base_imports,
+                conflicts,
+                forms,
+                declaration_names,
+                base_declarations,
+                merger,
+                guard,
+            ):
                 selected.append(selected_guard)
         elif isinstance(statement, cst.SimpleStatementLine):
             imports: list[_Import] = []
@@ -710,6 +910,7 @@ def _select_imports(
                     alias
                     for alias in small.names
                     if _import_binding(alias) in needed
+                    and _import_binding(alias) not in declaration_names
                     and _import_binding(alias) not in conflicts
                     and not any(
                         binding == _import_binding(alias)
@@ -728,11 +929,40 @@ def _select_imports(
                         imports.append(small.with_changes(names=aliases))
             if imports:
                 selected.append(statement.with_changes(body=imports))
-            if include_declarations and _name_of(statement) in needed and not _UsedNames(forms, conflicts).has_conflict(statement):
-                selected.append(statement)
-        elif include_declarations and _name_of(statement) in needed and not _UsedNames(forms, conflicts).has_conflict(statement):
-            selected.append(statement)
+            if include_declarations:
+                _select_declaration(statement, needed, guard, conflicts, forms, base_declarations, merger, selected)
+        elif include_declarations:
+            _select_declaration(statement, needed, guard, conflicts, forms, base_declarations, merger, selected)
     return selected
+
+
+def _select_declaration(
+    statement: _Statement,
+    needed: set[str],
+    guard: _Guard,
+    conflicts: set[str],
+    forms: dict[str, str],
+    base_declarations: _Declarations,
+    merger: _Merger,
+    selected: list[_Statement],
+) -> None:
+    """Keep a guarded declaration when needed, merging any applicable frozen declaration."""
+    name = _name_of(statement)
+    if name is None:
+        return
+    declarations = base_declarations.get(name, [])
+    matching = [group for group, base_guard in declarations if _guard_covers(base_guard, guard)]
+    if any(base_guard == guard for _, base_guard in declarations):
+        return
+    if name not in needed and not matching:
+        return
+    if matching:
+        merged = merger.group(matching[0], [statement])
+        if len(merged) == len(matching[0]) and all(old is new for old, new in zip(matching[0], merged)):
+            return
+        selected.extend(merged)
+    elif not _UsedNames(forms, conflicts).has_conflict(statement):
+        selected.append(statement)
 
 
 def _visit_guarded_declarations(statements: Sequence[_Statement], references: _UsedNames) -> None:
@@ -767,15 +997,19 @@ def merge_sources(base_source: str, extra_source: str) -> str:
                     merger.references.names.add(alias.evaluated_name)
 
     base_imports = list(_guarded_imports(base.body))
-    bound_declarations = _by_name(body).keys()
+    bound_declarations = set(_by_name(body))
+    base_declarations = _declarations(body)
     while True:
         used = merger.references.names.copy()
         imports = _select_imports(
             extra.body,
-            used - bound_declarations,
+            used,
             base_imports,
             conflicts,
             merger.references.forms,
+            bound_declarations,
+            base_declarations,
+            merger,
         )
         for statement in imports:
             for guard in m.findall(statement, m.If()):
