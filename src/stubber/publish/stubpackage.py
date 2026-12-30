@@ -39,6 +39,7 @@ from stubber.modcat import COMPLEMENTARY_FROZEN_MODULES, STDLIB_UMODULES, STUBS_
 from stubber.publish.bump import bump_version
 from stubber.publish.defaults import GENERIC_U, default_board
 from stubber.publish.enums import PackageType, StubSource
+from stubber.publish.merge_collision import merge_colliding_stub
 from stubber.publish.pypi import Version, get_pypi_versions
 from stubber.utils.config import CONFIG
 
@@ -401,7 +402,8 @@ class Builder(VersionedPackage):
     def copy_stubs(self) -> None:
         """
         Copy files from all listed stub folders to the package folder
-        the order of the stub folders is relevant as "last copy wins"
+        the order of the stub folders is relevant as "last copy wins",
+        except for frozen stubs, which are merged with an earlier stub of the same module
 
          - 1 - Copy all firmware stubs (or merged) to the package folder
          - 2 - copy the remaining stubs to the package folder
@@ -488,6 +490,10 @@ class Builder(VersionedPackage):
                         + (f" from source path {previous_source}" if previous_source is not None else "")
                     )
                 target.parent.mkdir(parents=True, exist_ok=True)
+                # merge a frozen stub into the richer stub copied earlier, rather than overwriting it
+                if stub_type == StubSource.FROZEN and previous_source is not None and merge_colliding_stub(target, item):
+                    log.debug(f"Merged colliding frozen stub {item.name} into {target.name}")
+                    continue
                 contents = item.read_bytes()
                 # The shared stdlib no longer ships socket; after relocation, the legacy import points back to this stub.
                 if destination != relative_path and relative_path in (Path("socket.pyi"), Path("socket/__init__.pyi")):
