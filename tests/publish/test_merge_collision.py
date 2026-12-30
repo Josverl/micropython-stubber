@@ -286,6 +286,28 @@ def test_matching_import_is_upgraded_to_explicit_reexport():
     assert merge_sources(frozen, merged) == "from misc import Visible as Visible\n"
 
 
+def test_guarded_reexport_only_upgrades_imports_with_covered_guard_context():
+    frozen = """\
+if FLAG:
+    from misc import Visible
+"""
+    same_guard = """\
+if FLAG:
+    from misc import Visible as Visible
+"""
+    assert merge_sources(frozen, same_guard) == "if FLAG:\n    from misc import Visible as Visible\n"
+
+    different_guard = """\
+if FLAG:
+    pass
+else:
+    from misc import Visible as Visible
+"""
+    result = merge_sources(frozen, different_guard)
+    assert "if FLAG:\n    from misc import Visible\n" in result
+    assert "else:\n    from misc import Visible as Visible\n" in result
+
+
 def test_wildcard_imports_are_not_rewritten_or_copied():
     frozen = "from legacy import *\n"
     merged = "from machine import *\n"
@@ -359,6 +381,62 @@ def scan(helper: Helper): ...
     assert "helper: Helper" in result
     assert 'if sys.platform == "a":\n    from legacy import Pin' in result
     assert "else:\n    from machine import Pin\n    class Helper:" in result
+
+
+def test_guarded_declaration_matching_frozen_top_level_is_merged_under_guard():
+    frozen = """\
+from typing import TYPE_CHECKING
+def scan(value): ...
+"""
+    merged = """\
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    def scan(value: int): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert result.count("def scan(") == 2
+    assert "def scan(value): ..." in result
+    assert "if TYPE_CHECKING:\n    def scan(value: int): ..." in result
+
+
+def test_matching_guarded_declarations_merge_in_place():
+    frozen = """\
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    def scan(value): ...
+"""
+    merged = """\
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    def scan(value: int): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert result.count("def scan(") == 1
+    assert "if TYPE_CHECKING:\n    def scan(value: int): ..." in result
+
+
+def test_guarded_class_member_matching_frozen_member_is_merged_under_guard():
+    frozen = """\
+from typing import TYPE_CHECKING
+class Device:
+    def read(self): ...
+"""
+    merged = """\
+from typing import TYPE_CHECKING
+class Device:
+    if TYPE_CHECKING:
+        def read(self) -> int: ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert result.count("def read(") == 2
+    assert "def read(self): ..." in result
+    assert "if TYPE_CHECKING:\n        def read(self) -> int: ..." in result
 
 
 def test_imports_keep_their_guards_and_re_exports():
