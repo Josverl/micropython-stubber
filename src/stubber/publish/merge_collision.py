@@ -13,7 +13,6 @@ earlier (merged) stub are only used where they add information:
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from pathlib import Path
 from typing import TypeGuard, Union
 
 import libcst as cst
@@ -1122,18 +1121,3 @@ def merge_sources(base_source: str, extra_source: str) -> str:
     position = next((i + 1 for i in range(len(body) - 1, -1, -1) if any(_imports([body[i]]))), _import_position(body))
     _insert_dependencies(body, imports, position=position)
     return base.with_changes(body=body).code
-
-
-def merge_colliding_stub(target: Path, source: Path) -> bool:
-    """
-    Replace `target` with `source`, keeping the richer declarations already in `target`.
-
-    Returns False, leaving `target` untouched, when either stub cannot be parsed.
-    """
-    try:
-        merged = merge_sources(source.read_text(encoding="utf-8"), target.read_text(encoding="utf-8"))
-    except cst.ParserSyntaxError as e:
-        log.warning(f"Could not merge {source} into {target}: {e}")
-        return False
-    target.write_text(merged, encoding="utf-8")
-    return True

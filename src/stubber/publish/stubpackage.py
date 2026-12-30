@@ -39,7 +39,7 @@ from stubber.modcat import COMPLEMENTARY_FROZEN_MODULES, STDLIB_UMODULES, STUBS_
 from stubber.publish.bump import bump_version
 from stubber.publish.defaults import GENERIC_U, default_board
 from stubber.publish.enums import PackageType, StubSource
-from stubber.publish.merge_collision import merge_colliding_stub
+from stubber.publish.merge_collision import merge_sources
 from stubber.publish.pypi import Version, get_pypi_versions
 from stubber.utils.config import CONFIG
 
@@ -58,6 +58,22 @@ class _RemoveLegacySocketImport(cst.CSTTransformer):
         ):
             return cst.RemoveFromParent()
         return updated_node
+
+
+class _RebasePackageImports(cst.CSTTransformer):
+    """Keep relative imports pointing to the same modules when a flat stub becomes an initializer."""
+
+    def leave_ImportFrom(self, original_node: cst.ImportFrom, updated_node: cst.ImportFrom) -> cst.ImportFrom:
+        if original_node.relative:
+            return updated_node.with_changes(relative=(cst.Dot(), *updated_node.relative))
+        return updated_node
+
+
+def _alternate_stub_layout(path: Path) -> "Path | None":
+    """Return the other file layout for the same import, if there is one."""
+    if path.name != "__init__.pyi":
+        return path.with_suffix("") / "__init__.pyi"
+    return path.parent.with_name(f"{path.parent.name}.pyi") if path.parent.name else None
 
 
 def get_top_level_names(source: str) -> Set[str]:
@@ -403,7 +419,8 @@ class Builder(VersionedPackage):
         """
         Copy files from all listed stub folders to the package folder
         the order of the stub folders is relevant as "last copy wins",
-        except for frozen stubs, which are merged with an earlier stub of the same module
+        except for frozen stubs, which are merged with an earlier stub of the same module.
+        A module/package layout collision uses the package initializer so submodules remain importable.
 
          - 1 - Copy all firmware stubs (or merged) to the package folder
          - 2 - copy the remaining stubs to the package folder
@@ -480,28 +497,48 @@ class Builder(VersionedPackage):
                     log.trace(f"Skipping {item.name}")
                     continue
 
-                relative_path = item.relative_to(CONFIG.stub_path / src_path)
-                destination = package_stub_destination(relative_path)
-                target = Path(self.package_path) / destination
-                previous_source = self._copied_stub_sources.get(destination)
-                if previous_source is not None and previous_source != relative_path:
-                    raise FileExistsError(
-                        f"Cannot copy stub {item}: install target {target} already exists"
-                        + (f" from source path {previous_source}" if previous_source is not None else "")
-                    )
-                target.parent.mkdir(parents=True, exist_ok=True)
-                # merge a frozen stub into the richer stub copied earlier, rather than overwriting it
-                if stub_type == StubSource.FROZEN and previous_source is not None and merge_colliding_stub(target, item):
-                    log.debug(f"Merged colliding frozen stub {item.name} into {target.name}")
-                    contents = target.read_bytes()
-                else:
-                    contents = item.read_bytes()
-                # The shared stdlib no longer ships socket; after relocation, the legacy import points back to this stub.
-                if destination != relative_path and relative_path in (Path("socket.pyi"), Path("socket/__init__.pyi")):
-                    contents = cst.parse_module(contents).visit(_RemoveLegacySocketImport()).bytes
-                target.write_bytes(contents)
-                self._copied_stub_sources[destination] = relative_path
-                log.trace(f"Copied {item} to {target}")
+                self._copy_stub(item, item.relative_to(CONFIG.stub_path / src_path), stub_type)
+
+    def _copy_stub(self, item: Path, relative_path: Path, stub_type: StubSource) -> None:
+        """Copy or merge one stub, detecting both file-path and import-path collisions."""
+        destination = package_stub_destination(relative_path)
+        previous_destination = destination
+        alternate = _alternate_stub_layout(destination)
+        if destination not in self._copied_stub_sources and alternate is not None and alternate in self._copied_stub_sources:
+            previous_destination = alternate
+            if alternate.name == "__init__.pyi":
+                destination = alternate
+
+        target = self.package_path / destination
+        previous_target = self.package_path / previous_destination
+        previous_source = self._copied_stub_sources.get(previous_destination)
+        if previous_source is not None and previous_source not in (relative_path, _alternate_stub_layout(relative_path)):
+            raise FileExistsError(f"Cannot copy stub {item}: install target {target} already exists from source path {previous_source}")
+        contents = item.read_bytes()
+        moved = destination.name == "__init__.pyi" and relative_path.name != "__init__.pyi"
+        try:
+            if moved:
+                contents = cst.parse_module(contents).visit(_RebasePackageImports()).bytes
+            if stub_type == StubSource.FROZEN and previous_source is not None:
+                previous = previous_target.read_bytes()
+                if previous_destination != destination:
+                    previous = cst.parse_module(previous).visit(_RebasePackageImports()).bytes
+                contents = merge_sources(contents.decode("utf-8"), previous.decode("utf-8")).encode("utf-8")
+                log.debug(f"Merged colliding frozen stub {item} into {target}")
+        except ParserSyntaxError as e:
+            if moved or previous_destination != destination:
+                raise ValueError(f"Cannot merge the two layouts for {target}: {item} and {previous_target}") from e
+            log.warning(f"Could not merge {item} into {previous_target}: {e}")
+        # The shared stdlib no longer ships socket; after relocation, the legacy import points back to this stub.
+        if destination != relative_path and relative_path in (Path("socket.pyi"), Path("socket/__init__.pyi")):
+            contents = cst.parse_module(contents).visit(_RemoveLegacySocketImport()).bytes
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(contents)
+        if previous_destination != destination:
+            previous_target.unlink()
+            del self._copied_stub_sources[previous_destination]
+        self._copied_stub_sources[destination] = relative_path
+        log.trace(f"Copied {item} to {target}")
 
     def update_package_files(self) -> None:
         """
