@@ -86,6 +86,30 @@ def test_signature_enriches_parameters_without_changing_the_frozen_contract(tail
     assert merge_sources(frozen, merged) == f"def scan(rom: int, retry: int = 1{tail}) -> int: ...\n"
 
 
+@pytest.mark.parametrize(
+    "frozen, merged, expected",
+    [
+        # NeoPixel: the union is restored, keyword `pin` and `n` stay valid
+        (
+            "pin, n, bpp: int = 3, timing: int = 1",
+            "pin: Pin, n: int, /, bpp: int = 3, timing: int | tuple[int, int, int, int] = 1",
+            "pin: Pin, n: int, bpp: int = 3, timing: int | tuple[int, int, int, int] = 1",
+        ),
+        ("x: int = -1", "x: Union[int, str] = 0", "x: Union[int, str] = -1"),
+        ("x: Incomplete | None = None", "x: Optional[Pin] = None", "x: Optional[Pin] = None"),
+        # would narrow or contradict the frozen annotation
+        ("x: int = 1", "x: str | bytes = ''", "x: int = 1"),
+        ("x: str = 1", "x: str | None = None", "x: str = 1"),
+        ("x: int | str = 1", "x: int | str | None = 1", "x: int | str = 1"),
+        ("x: int", "x: int | None", "x: int"),
+    ],
+)
+def test_union_widens_annotation_guessed_from_default(frozen: str, merged: str, expected: str):
+    result = merge_sources(f"def f({frozen}): ...\n", f"def f({merged}): ...\n")
+
+    assert result == f"def f({expected}): ...\n"
+
+
 def test_annotated_variadic_signature_is_not_a_placeholder():
     frozen = "def scan(*items: bytes) -> int: ...\n"
     merged = "def scan(item: bytes) -> int: ...\n"

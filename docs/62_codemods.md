@@ -40,6 +40,16 @@ Instead of overwriting it, the publisher merges the two (`stubber.publish.merge_
 The frozen stub describes the actual source and stays the base; the merged stub only adds type annotations,
 compatible overloads, missing typing bases and missing declarations.
 
+#### Annotations guessed from defaults
+
+Frozen sources are often unannotated, so the generated frozen stub guesses a type from the default value,
+for example `timing: int = 1` or `pin: Incomplete | None = None`.
+Such a guess is replaced by a merged union that still includes it, such as `int | tuple[int, int, int, int]`.
+Other concrete frozen annotations are kept.
+
+Parameter kinds always follow the frozen source: a positional-only `/` that only the merged stub declares
+is not added, because it would reject keyword calls that the frozen code accepts.
+
 #### Variadic signatures
 
 `(*args, **kwargs)` can mean two opposite things that look identical:
