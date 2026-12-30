@@ -419,6 +419,20 @@ if TYPE_CHECKING:
     assert "if TYPE_CHECKING:\n    def scan(value: int): ..." in result
 
 
+def test_unguarded_extra_enriches_frozen_guarded_declaration_without_lifting_it():
+    frozen = """\
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    def scan(value): ...
+"""
+    merged = "def scan(value: int): ...\n"
+
+    result = merge_sources(frozen, merged)
+
+    assert result.count("def scan(") == 1
+    assert "if TYPE_CHECKING:\n    def scan(value: int): ..." in result
+
+
 def test_guarded_class_member_matching_frozen_member_is_merged_under_guard():
     frozen = """\
 from typing import TYPE_CHECKING
