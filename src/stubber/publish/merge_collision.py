@@ -163,7 +163,9 @@ class _Merger:
         base_body = base.body.body
         if isinstance(base.body, cst.SimpleStatementSuite):
             base_body = [cst.SimpleStatementLine(body=base.body.body)]
-        extra_body = extra.body.body if isinstance(extra.body, cst.IndentedBlock) else []
+        extra_body = extra.body.body
+        if isinstance(extra.body, cst.SimpleStatementSuite):
+            extra_body = [cst.SimpleStatementLine(body=extra.body.body)]
         merged = self.body(base_body, extra_body, has_bases=bool(base.bases))
         if len(merged) == len(base_body) and all(a is b for a, b in zip(merged, base_body)):
             return base
@@ -188,6 +190,15 @@ def merge_sources(base_source: str, extra_source: str) -> str:
     extra = cst.parse_module(extra_source)
     merger = _Merger()
     body = merger.body(base.body, extra.body)
+
+    for statement in extra.body:
+        if not isinstance(statement, cst.SimpleStatementLine):
+            continue
+        for small in statement.body:
+            if isinstance(small, (cst.Import, cst.ImportFrom)) and not isinstance(small.names, cst.ImportStar):
+                for alias in small.names:
+                    if isinstance(alias.name, cst.Name) and alias.asname and alias.asname.name.value == alias.name.value:
+                        merger.used.add(alias.asname.name.value)
 
     bound = set().union(*map(_imported_names, base.body), _by_name(body))
     imports: list[_Statement] = []
