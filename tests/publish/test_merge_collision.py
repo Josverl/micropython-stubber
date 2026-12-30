@@ -153,6 +153,26 @@ def test_overloads_preserve_the_frozen_call_shape(retry: str, use_overloads: boo
     assert merge_sources(frozen, merged) == (merged if use_overloads else frozen)
 
 
+def test_every_replacement_overload_preserves_a_frozen_signature():
+    frozen = "def scan(rom, retry: int = 1): ...\n"
+    merged = "from typing import overload\n@overload\ndef scan(rom: int, retry: int = 1): ...\n@overload\ndef scan(rom: str): ...\n"
+
+    assert merge_sources(frozen, merged) == frozen
+
+
+@pytest.mark.parametrize(
+    ("frozen", "expected"),
+    [
+        ("LIMIT = 16\n", "LIMIT: int = 16\n"),
+        ("LIMIT: Incomplete = 16\n", "LIMIT: int = 16\n"),
+        ("LIMIT: Incomplete\n", "LIMIT: int = 32\n"),
+        ("LIMIT = OTHER = 16\n", "LIMIT = OTHER = 16\n"),
+    ],
+)
+def test_variable_enrichment_preserves_frozen_initializers(frozen: str, expected: str):
+    assert merge_sources(frozen, "LIMIT: int = 32\n") == expected
+
+
 def test_imports_for_forward_annotations_but_not_string_values():
     frozen = "def scan(pins, mode, /): ...\n"
     merged = """\

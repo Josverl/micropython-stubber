@@ -353,7 +353,7 @@ class _Merger:
         """Merge declarations that share one name.
 
         Replace a function group with richer overloads only if each frozen
-        declaration is covered by at least one replacement.
+        declaration and each replacement have a compatible counterpart.
         """
         first, other = base[0], extra[0]
         if len(base) == 1 and len(extra) == 1:
@@ -364,9 +364,17 @@ class _Merger:
             if isinstance(first, cst.SimpleStatementLine) and isinstance(other, cst.SimpleStatementLine):
                 old, new = first.body[0], other.body[0]
                 old_typed = isinstance(old, cst.AnnAssign) and _is_typed(old.annotation)
-                if isinstance(new, cst.AnnAssign) and _is_typed(new.annotation) and not old_typed:
-                    other.visit(self.references)
-                    return [other]
+                if (
+                    isinstance(new, cst.AnnAssign)
+                    and _is_typed(new.annotation)
+                    and not old_typed
+                    and (isinstance(old, cst.AnnAssign) or (isinstance(old, cst.Assign) and len(old.targets) == 1))
+                ):
+                    value = old.value if old.value is not None else new.value
+                    new.annotation.visit(self.references)
+                    if value is new.value and value is not None:
+                        value.visit(self.references)
+                    return [first.with_changes(body=[new.with_changes(value=value), *first.body[1:]])]
             return base
         before = [s for s in base if isinstance(s, cst.FunctionDef)]
         after = [s for s in extra if isinstance(s, cst.FunctionDef) and any(_is_overload(d) for d in s.decorators)]
@@ -375,6 +383,7 @@ class _Merger:
             and len(after) == len(extra) > 1
             and max(map(_score, after)) > max(map(_score, before))
             and all(any(_keeps_signature(old, new) for new in after) for old in before)
+            and all(any(_keeps_signature(old, new) for old in before) for new in after)
         ):
             for statement in after:
                 statement.visit(self.references)

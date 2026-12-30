@@ -247,6 +247,22 @@ def test_relocated_socket_preserves_exports_without_self_import(tmp_path, pytest
     assert socket_stub.read_bytes() == legacy_import + exports
 
 
+@pytest.mark.parametrize("socket_path", ["socket.pyi", "socket/__init__.pyi"])
+def test_relocated_socket_removes_self_import_after_frozen_merge(tmp_path, pytestconfig, mocker, socket_path):
+    merged, frozen = Path("merged"), Path("frozen")
+    package = create_synthetic_package(tmp_path, pytestconfig, mocker, [(StubSource.MERGED, merged), (StubSource.FROZEN, frozen)])
+    for source in (merged, frozen):
+        (tmp_path / "stubs" / source / socket_path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "stubs" / merged / socket_path).write_text("def connect(host: str) -> None: ...\n")
+    (tmp_path / "stubs" / frozen / socket_path).write_text("from stdlib.socket import *\ndef connect(host): ...\n")
+
+    package.copy_stubs()
+
+    result = (package.package_path / "stdlib" / socket_path).read_text()
+    assert "from stdlib.socket import *" not in result
+    assert "def connect(host: str) -> None: ..." in result
+
+
 def test_stdlib_shadowing_collision_is_actionable(tmp_path, pytestconfig, mocker):
     merged = Path("merged")
     core = Path("core")

@@ -493,8 +493,9 @@ class Builder(VersionedPackage):
                 # merge a frozen stub into the richer stub copied earlier, rather than overwriting it
                 if stub_type == StubSource.FROZEN and previous_source is not None and merge_colliding_stub(target, item):
                     log.debug(f"Merged colliding frozen stub {item.name} into {target.name}")
-                    continue
-                contents = item.read_bytes()
+                    contents = target.read_bytes()
+                else:
+                    contents = item.read_bytes()
                 # The shared stdlib no longer ships socket; after relocation, the legacy import points back to this stub.
                 if destination != relative_path and relative_path in (Path("socket.pyi"), Path("socket/__init__.pyi")):
                     contents = cst.parse_module(contents).visit(_RemoveLegacySocketImport()).bytes
