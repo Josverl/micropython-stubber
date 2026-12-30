@@ -66,7 +66,7 @@ g=B
 if not AC:
 	try:import inspect as b;g=P
 	except S:g=B
-__version__='v1.30.0'
+__version__='v1.30.1'
 AD=2
 AE=44
 AI=2
