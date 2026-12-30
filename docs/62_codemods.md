@@ -32,6 +32,39 @@ Generated `*args, **kwargs` and `*argv, **kwargs` signatures are both placeholde
 including on constructors. A documented no-argument signature can replace either;
 neither placeholder should overwrite meaningful target parameters.
 
+(frozen-stub-collisions)=
+### Colliding frozen stubs
+
+While a package is assembled, a frozen stub can have the same path as a richer merged stub copied before it.
+Instead of overwriting it, the publisher merges the two (`stubber.publish.merge_collision`).
+The frozen stub describes the actual source and stays the base; the merged stub only adds type annotations,
+compatible overloads, missing typing bases and missing declarations.
+
+#### Variadic signatures
+
+`(*args, **kwargs)` can mean two opposite things that look identical:
+
+- a **placeholder**: the signature is unknown, for example because firmware introspection cannot report parameters.
+- a **real API**: it accepts anything, for example a frozen wrapper that forwards its arguments.
+
+Discarding a real API rejects valid calls, while keeping a placeholder can hide a better signature.
+`@mp_available` marks a signature as intentional, which separates the two:
+
+| Frozen stub | Merged stub | Result |
+| --- | --- | --- |
+| `log(*args, **kwargs)` | `log(msg: str)` | frozen kept |
+| `log(*args, **kwargs)` | `@mp_available log(msg: str)` | parameters replaced |
+| `@mp_available log(*args, **kwargs)` | any signature | frozen parameters kept |
+| `f(a, b=1)` | `f(*args, **kwargs)` | frozen parameters kept |
+| class with a base, no `fill` | `fill(self, *args, **kwargs)` | not added, it would hide the inherited `fill` |
+| class with a base, no `fill` | `@mp_available fill(self, *args, **kwargs)` | added |
+| no `bitstream` | `bitstream(*args, **kwargs)` | added, there is nothing to hide |
+
+An untyped variadic `__init__` is likewise only added when it is marked `@mp_available`.
+Variadics with concrete annotations, such as `*items: bytes`, are never treated as placeholders.
+An unmarked frozen placeholder therefore stays vague, which is safer than rejecting valid calls.
+To replace it, decorate the documented (reference) signature with `@mp_available`.
+
 ### Socket stub packaging
 
 When packaging a port's socket stub under `stdlib/`, the publisher removes the

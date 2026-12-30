@@ -17,6 +17,7 @@ _MERGED = '''\
 """Documented module."""
 from __future__ import annotations
 from _typeshed import Incomplete
+from _mpy_shed import _NeoPixelBase
 from machine import Pin
 from typing_extensions import TypeAlias
 
@@ -24,7 +25,7 @@ _Color: TypeAlias = tuple[int, int, int]
 
 def bitstream(*args, **kwargs) -> Incomplete: ...
 
-class NeoPixel:
+class NeoPixel(_NeoPixelBase):
     ORDER: tuple = ()
     def __init__(self, pin: Pin, n: int, /, *, bpp: int = 3) -> None: ...
     def fill(self, pixel: _Color, /) -> None: ...
@@ -48,8 +49,9 @@ def test_richer_signatures_and_missing_declarations_are_kept():
     result = merge_sources(_FROZEN, _MERGED)
 
     ast.parse(result)
-    assert "def __init__(self, pin: Pin, n: int, /, *, bpp: int = 3) -> None:" in result
-    assert "def fill(self, pixel: _Color, /) -> None:" in result
+    assert "class NeoPixel(_NeoPixelBase):" in result
+    assert "def __init__(self, pin: Pin, n: int, bpp: int = 3) -> None:" in result
+    assert "def fill(self, v: _Color) -> None:" in result
     assert "ORDER: tuple = ()" in result
     # from the frozen stub
     assert result.startswith('"""Frozen module."""')
@@ -58,6 +60,7 @@ def test_richer_signatures_and_missing_declarations_are_kept():
     # only in the merged stub, including the imports they need
     assert "def bitstream(" in result
     assert "_Color: TypeAlias" in result
+    assert "from _mpy_shed import _NeoPixelBase" in result
     assert "from machine import Pin" in result
     assert "from typing_extensions import TypeAlias" in result
     assert result.count("import Incomplete") == 1
@@ -68,8 +71,6 @@ def test_richer_signatures_and_missing_declarations_are_kept():
     [
         "def scan(*args, **kwargs) -> Incomplete: ...\n",
         "def scan(rom) -> None: ...\n",
-        # better typed, but drops a parameter
-        "def scan(rom: int) -> None: ...\n",
     ],
 )
 def test_weaker_signature_does_not_replace_frozen(merged: str):
@@ -77,10 +78,135 @@ def test_weaker_signature_does_not_replace_frozen(merged: str):
     assert merge_sources(frozen, merged) == frozen
 
 
+@pytest.mark.parametrize("tail", ["", ", *args: bytes, **kwargs: str"])
+def test_signature_enriches_parameters_without_changing_the_frozen_contract(tail: str):
+    frozen = f"def scan(rom, retry: int = 1{tail}) -> int: ...\n"
+    merged = "def scan(rom: int, retry: str, *, timeout: float) -> str: ...\n"
+
+    assert merge_sources(frozen, merged) == f"def scan(rom: int, retry: int = 1{tail}) -> int: ...\n"
+
+
+def test_annotated_variadic_signature_is_not_a_placeholder():
+    frozen = "def scan(*items: bytes) -> int: ...\n"
+    merged = "def scan(item: bytes) -> int: ...\n"
+
+    assert merge_sources(frozen, merged) == frozen
+
+
+@pytest.mark.parametrize(
+    ("frozen_marker", "merged_marker", "replaced"),
+    [
+        ("", "", False),
+        ("", "@mp_available\n", True),
+        ("", "@_mpy_shed.mp_available()\n", True),
+        ("@mp_available\n", "@mp_available\n", False),
+    ],
+)
+def test_only_intentional_signature_replaces_frozen_variadics(frozen_marker: str, merged_marker: str, replaced: bool):
+    frozen = f"{frozen_marker}def log(*args, **kwargs): ...\n"
+    merged = f"{merged_marker}def log(msg: str): ...\n"
+
+    expected = f"{frozen_marker}def log({'msg: str' if replaced else '*args, **kwargs'}): ...\n"
+    assert merge_sources(frozen, merged) == expected
+
+
+@pytest.mark.parametrize(("marker", "replaced"), [("", False), ("@mp_available\n", True)])
+def test_only_intentional_overloads_replace_frozen_variadics(marker: str, replaced: bool):
+    frozen = "def log(*args, **kwargs): ...\n"
+    merged = (
+        "from typing import overload\nfrom _mpy_shed import mp_available\n"
+        f"@overload\n{marker}def log(msg: str): ...\n"
+        f"@overload\n{marker}def log(msg: bytes): ...\n"
+    )
+
+    assert merge_sources(frozen, merged) == (merged if replaced else frozen)
+
+
+def test_intentional_variadic_method_is_added_to_a_class_with_bases():
+    frozen = "class Sub(Base): ...\n"
+    merged = "from _mpy_shed import mp_available\nclass Sub(Base):\n    @mp_available\n    def run(self, *args, **kwargs): ...\n"
+
+    result = merge_sources(frozen, merged)
+
+    assert "def run(self, *args, **kwargs)" in result
+    assert "from _mpy_shed import mp_available\n" in result
+
+
+@pytest.mark.parametrize(
+    ("retry", "use_overloads"),
+    [
+        ("", False),
+        (", retry: int", False),
+        (", *, retry: int = 1", False),
+        (", retry: str = '1'", False),
+        (", retry: int = 1", True),
+    ],
+)
+def test_overloads_preserve_the_frozen_call_shape(retry: str, use_overloads: bool):
+    frozen = "def scan(rom, flags, retry: int = 1) -> int: ...\n"
+    merged = (
+        f"from typing import overload\n"
+        f"@overload\ndef scan(rom: int, flags: int{retry}) -> int: ...\n"
+        f"@overload\ndef scan(rom: str, flags: int{retry}) -> int: ...\n"
+    )
+
+    assert merge_sources(frozen, merged) == (merged if use_overloads else frozen)
+
+
+def test_imports_for_forward_annotations_but_not_string_values():
+    frozen = "def scan(pins, mode, /): ...\n"
+    merged = """\
+from machine import Pin, Value, Label
+from typing import Annotated, Literal as L
+def scan(pins: Annotated[list["Pin"], "Label"], mode: L["Value"], /) -> "Pin": ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "from machine import Pin\n" in result
+    assert 'def scan(pins: Annotated[list["Pin"], "Label"], mode: L["Value"], /) -> "Pin": ...' in result
+
+
+def test_imports_keep_their_guards_and_re_exports():
+    frozen = "import sys\n\ndef scan(pin, alias): ...\n"
+    merged = """\
+import sys
+from typing import TYPE_CHECKING
+from misc import Visible as Visible
+if TYPE_CHECKING:
+    from machine import Pin, Unused
+if sys.version_info >= (3, 13):
+    from modern import Alias
+else:
+    from legacy import Alias
+def scan(pin: Pin, alias: Alias): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert result.index("import sys") < result.index("if sys.version_info")
+    assert result.count("import sys") == 1
+    assert result.index("from typing import TYPE_CHECKING") < result.index("if TYPE_CHECKING:")
+    assert "if TYPE_CHECKING:\n    from machine import Pin\n" in result
+    assert "    from modern import Alias\nelse:\n    from legacy import Alias\n" in result
+    assert "from misc import Visible as Visible\n" in result
+
+
 def test_untyped_merged_method_does_not_hide_inherited_one():
     frozen = "class Sub(Base):\n    x: int\n"
     merged = "class Sub(Base):\n    def __init__(self, *argv, **kwargs) -> None: ...\n    def run(self, *args, **kwargs): ...\n"
     assert merge_sources(frozen, merged) == frozen
+
+
+def test_keeps_frozen_base_and_enriches_single_line_class():
+    frozen = "class Sub(FrozenBase): ...\n"
+    merged = "from other import DocBase\nclass Sub(DocBase): x: int\n"
+
+    result = merge_sources(frozen, merged)
+
+    assert "class Sub(FrozenBase):\n" in result
+    assert "x: int" in result
+    assert "DocBase" not in result
 
 
 def test_copy_stubs_merges_frozen_into_merged(tmp_path: Path, mocker):
@@ -95,5 +221,6 @@ def test_copy_stubs_merges_frozen_into_merged(tmp_path: Path, mocker):
     builder.copy_stubs()
 
     result = (builder.package_path / "neopixel.pyi").read_text(encoding="utf-8")
-    assert "pin: Pin, n: int, /" in result
+    assert "pin: Pin, n: int, bpp: int = 3" in result
+    assert "class NeoPixel(_NeoPixelBase):" in result
     assert "buf: Incomplete" in result
