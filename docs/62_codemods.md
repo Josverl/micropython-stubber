@@ -40,6 +40,11 @@ Instead of overwriting it, the publisher merges the two (`stubber.publish.merge_
 The frozen stub describes the actual source and stays the base; the merged stub only adds type annotations,
 compatible overloads, missing typing bases and missing declarations.
 
+`module.pyi` and `module/__init__.pyi` are two layouts for the same import.
+If both occur, the publisher writes one initializer and keeps the package's
+submodules. The same source precedence applies as for a same-path collision;
+relative imports from a flat stub are adjusted for the initializer.
+
 Conditional declarations keep their guards. When a compatible guarded
 signature or overload set enriches an unconditional frozen declaration, the
 frozen declaration remains the fallback outside that guard. An enrichment is

@@ -281,6 +281,70 @@ def test_stdlib_shadowing_collision_is_actionable(tmp_path, pytestconfig, mocker
         package.copy_stubs()
 
 
+@pytest.mark.parametrize("frozen_package", [True, False])
+def test_module_package_collision_merges_into_package_initializer(tmp_path, pytestconfig, mocker, frozen_package):
+    merged, frozen = Path("merged"), Path("frozen")
+    package = create_synthetic_package(tmp_path, pytestconfig, mocker, [(StubSource.MERGED, merged), (StubSource.FROZEN, frozen)])
+    merged_root, frozen_root = (tmp_path / "stubs" / source for source in (merged, frozen))
+    package_root = frozen_root if frozen_package else merged_root
+    (package_root / "string").mkdir(parents=True)
+    (package_root / "string" / "templatelib.pyi").write_text("class Template: ...\n", encoding="utf-8")
+
+    module_root = merged_root if frozen_package else frozen_root
+    module_root.mkdir()
+    merged_path = merged_root / ("string.pyi" if frozen_package else "string/__init__.pyi")
+    merged_path.write_text("def translate(s: str, map: dict[int, int]) -> str: ...\n", encoding="utf-8")
+    frozen_path = frozen_root / ("string/__init__.pyi" if frozen_package else "string.pyi")
+    frozen_path.write_text("def translate(s, map): ...\n", encoding="utf-8")
+
+    package.copy_stubs()
+
+    stdlib = package.package_path / "stdlib"
+    assert not (stdlib / "string.pyi").exists()
+    assert (stdlib / "string" / "__init__.pyi").read_text(encoding="utf-8") == "def translate(s: str, map: dict[int, int]) -> str: ...\n"
+    assert (stdlib / "string" / "templatelib.pyi").read_text(encoding="utf-8") == "class Template: ...\n"
+
+
+def test_flat_stub_moved_into_nested_package_rebases_relative_imports(tmp_path, pytestconfig, mocker):
+    merged, frozen = Path("merged"), Path("frozen")
+    package = create_synthetic_package(tmp_path, pytestconfig, mocker, [(StubSource.MERGED, merged), (StubSource.FROZEN, frozen)])
+    merged_root, frozen_root = (tmp_path / "stubs" / source / "outer" for source in (merged, frozen))
+    (merged_root / "inner").mkdir(parents=True)
+    (frozen_root / "shared").mkdir(parents=True)
+    (merged_root / "inner" / "__init__.pyi").write_text("def load() -> int: ...\n", encoding="utf-8")
+    (frozen_root / "inner.pyi").write_text("from .shared import Thing as Thing\n", encoding="utf-8")
+    (frozen_root / "shared" / "__init__.pyi").write_text("class Thing: ...\n", encoding="utf-8")
+
+    package.copy_stubs()
+
+    output = package.package_path / "outer"
+    assert not (output / "inner.pyi").exists()
+    assert (output / "inner" / "__init__.pyi").read_text(
+        encoding="utf-8"
+    ) == "from ..shared import Thing as Thing\ndef load() -> int: ...\n"
+
+
+def test_core_override_keeps_package_layout_after_frozen_merge(tmp_path, pytestconfig, mocker):
+    merged, frozen, core = Path("merged"), Path("frozen"), Path("core")
+    package = create_synthetic_package(
+        tmp_path, pytestconfig, mocker, [(StubSource.MERGED, merged), (StubSource.FROZEN, frozen), (StubSource.CORE, core)]
+    )
+    for source, relative, contents in (
+        (merged, "string.pyi", "def translate(s: str) -> str: ...\n"),
+        (frozen, "string/__init__.pyi", "def translate(s): ...\n"),
+        (core, "string.pyi", "def translate(s: bytes) -> bytes: ...\n"),
+    ):
+        item = tmp_path / "stubs" / source / relative
+        item.parent.mkdir(parents=True)
+        item.write_text(contents, encoding="utf-8")
+
+    package.copy_stubs()
+
+    stdlib = package.package_path / "stdlib"
+    assert not (stdlib / "string.pyi").exists()
+    assert (stdlib / "string" / "__init__.pyi").read_text(encoding="utf-8") == "def translate(s: bytes) -> bytes: ...\n"
+
+
 def test_copy_stubs_rejects_missing_source(tmp_path, pytestconfig, mocker):
     missing = Path("missing")
     package = create_synthetic_package(tmp_path, pytestconfig, mocker, [(StubSource.MERGED, missing)])
