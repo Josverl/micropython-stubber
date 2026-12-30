@@ -289,7 +289,7 @@ def _import_identity(node: _Import, alias: cst.ImportAlias) -> tuple[str, ...]:
     return (
         "from",
         "." * len(node.relative),
-        get_full_name_for_node(node.module) or "",
+        (get_full_name_for_node(node.module) or "") if node.module is not None else "",
         alias.evaluated_name,
     )
 
@@ -329,15 +329,15 @@ def _guard_covers(existing: _Guard, candidate: _Guard) -> bool:
     return all(candidate_conditions.get(condition) == value for condition, value in existing)
 
 
-def _import_conflicts(base: Sequence[_Statement], extra: Sequence[_Statement]) -> set[str]:
-    """Find bindings whose imported object differs in overlapping guard contexts."""
+def _binding_conflicts(base: Sequence[_Statement], extra: Sequence[_Statement]) -> set[str]:
+    """Find import bindings that would resolve to different objects in the merged stub."""
     old: dict[str, list[tuple[tuple[str, ...], _Guard]]] = {}
     new: dict[str, list[tuple[tuple[str, ...], _Guard]]] = {}
     for binding, identity, guard in _guarded_imports(base):
         old.setdefault(binding, []).append((identity, guard))
     for binding, identity, guard in _guarded_imports(extra):
         new.setdefault(binding, []).append((identity, guard))
-    return {
+    conflicts = {
         binding
         for binding in old.keys() & new.keys()
         if any(
@@ -346,6 +346,13 @@ def _import_conflicts(base: Sequence[_Statement], extra: Sequence[_Statement]) -
             for new_identity, new_guard in new[binding]
         )
     }
+    for imports, body in ((new, base), (old, extra)):
+        conflicts.update(
+            name
+            for name, _, declaration_guard in _declaration_groups(body)
+            if any(_guards_overlap(import_guard, declaration_guard) for _, import_guard in imports.get(name, ()))
+        )
+    return conflicts
 
 
 def _upgrade_import(
@@ -382,8 +389,7 @@ def _upgrade_suite(
         body = [_upgrade_small_statement(small, guard, exports) for small in suite.body]
         return suite.with_changes(body=body)
     block = cst.ensure_type(suite, cst.IndentedBlock)
-    body = [_upgrade_statement(statement, guard, exports) for statement in block.body]
-    return block.with_changes(body=body)
+    return block.with_changes(body=[_upgrade_statement(statement, guard, exports) for statement in block.body])
 
 
 def _upgrade_small_statement(
@@ -464,10 +470,14 @@ class _UsedNames(cst.CSTVisitor):
         self.in_annotation = False
 
     def has_conflict(self, node: cst.CSTNode) -> bool:
-        """Check whether a copied fragment references an import with a different identity."""
-        probe = _UsedNames(self.forms, self.conflicts)
+        """Check whether a fragment depends on a binding the merge cannot preserve."""
+        return bool(self.dependencies(node) & self.conflicts)
+
+    def dependencies(self, node: cst.CSTNode) -> set[str]:
+        """Collect referenced names without modifying the names selected for output."""
+        probe = _UsedNames(self.forms)
         node.visit(probe)
-        return bool(probe.names & self.conflicts)
+        return probe.names
 
     def visit_Name(self, node: cst.Name) -> None:
         """Record a name encountered in the copied fragment."""
@@ -476,6 +486,14 @@ class _UsedNames(cst.CSTVisitor):
     def visit_Attribute(self, node: cst.Attribute) -> bool:
         """Visit the attribute's base, since the member name is not a local binding."""
         node.value.visit(self)
+        return False
+
+    def visit_Param(self, node: cst.Param) -> bool:
+        """Collect parameter types and defaults, not the parameter's local name."""
+        if node.annotation is not None:
+            node.annotation.visit(self)
+        if node.default is not None:
+            node.default.visit(self)
         return False
 
     def visit_Annotation(self, node: cst.Annotation) -> bool:
@@ -574,6 +592,23 @@ def _declarations(body: Sequence[_Statement]) -> _Declarations:
     return result
 
 
+def _guard_tests(guard: _Guard) -> Iterator[cst.BaseExpression]:
+    """Recover the original test expressions along a guard path."""
+    for source, _ in guard:
+        yield cst.parse_expression(source)
+
+
+def _guard_test(guard: _Guard) -> cst.BaseExpression:
+    """Combine the tests along a guard path into one equivalent condition."""
+    if len(guard) == 1 and guard[0][1]:
+        return cst.parse_expression(guard[0][0])
+    tests = [cst.parse_expression(f"({source})" if expected else f"not ({source})") for source, expected in guard]
+    condition = tests[0]
+    for test in tests[1:]:
+        condition = cst.BooleanOperation(condition, cst.And(), test)
+    return condition
+
+
 def _property_accessor(func: cst.FunctionDef) -> tuple[tuple[str, str], cst.Decorator] | None:
     """Return a property's accessor role and the decorator that defines it."""
     for decorator in func.decorators:
@@ -605,9 +640,33 @@ def _matching_property_accessor(base: cst.FunctionDef, extra: cst.FunctionDef) -
 class _Merger:
     """Enrich frozen declarations and track the names referenced by the added typing."""
 
-    def __init__(self, extra: Sequence[_Statement], conflicts: set[str] | None = None) -> None:
-        """Set up name collection using the extra stub's import aliases."""
-        self.references = _UsedNames(_annotation_forms(extra), conflicts)
+    def __init__(self, base: Sequence[_Statement], extra: Sequence[_Statement], parent: _UsedNames | None = None) -> None:
+        """Set up name collection and find helpers that depend on unavailable bindings."""
+        forms = _annotation_forms(extra)
+        conflicts = _binding_conflicts(base, extra)
+        if parent is not None:
+            forms = parent.forms | forms
+            conflicts.update(parent.conflicts)
+        self.references = _UsedNames(forms)
+        frozen = _declarations(base)
+        dependencies: dict[str, set[str]] = {}
+        frozen_imports = list(_guarded_imports(base))
+        for name, identity, guard in _guarded_imports(extra):
+            if guard and not any(
+                binding == name and existing == identity and _guard_covers(path, guard) for binding, existing, path in frozen_imports
+            ):
+                names = dependencies.setdefault(name, set())
+                for test in _guard_tests(guard):
+                    names.update(self.references.dependencies(test))
+        for name, group, guard in _declaration_groups(extra):
+            if any(_guard_covers(path, guard) for _, path in frozen.get(name, ())):
+                continue
+            names = dependencies.setdefault(name, set())
+            for node in (*group, *_guard_tests(guard)):
+                names.update(self.references.dependencies(node))
+        while blocked := {name for name, names in dependencies.items() if name not in conflicts and names & conflicts}:
+            conflicts.update(blocked)
+        self.references.conflicts = conflicts
 
     def function(self, base: cst.FunctionDef, extra: cst.FunctionDef) -> cst.FunctionDef:
         """Fill missing signature types without replacing the frozen stub body.
@@ -648,8 +707,8 @@ class _Merger:
         """
         first, other = base[0], extra[0]
         if all(isinstance(s, cst.FunctionDef) for s in [*base, *extra]):
-            old_accessors = {accessor[0]: s for s in base if (accessor := _property_accessor(cst.ensure_type(s, cst.FunctionDef)))}
-            new_accessors = {accessor[0]: s for s in extra if (accessor := _property_accessor(cst.ensure_type(s, cst.FunctionDef)))}
+            old_accessors = {accessor[0]: s for s in base if isinstance(s, cst.FunctionDef) and (accessor := _property_accessor(s))}
+            new_accessors = {accessor[0]: s for s in extra if isinstance(s, cst.FunctionDef) and (accessor := _property_accessor(s))}
             if old_accessors and new_accessors:
                 result = []
                 for statement in base:
@@ -675,13 +734,12 @@ class _Merger:
                     and _is_typed(new.annotation)
                     and not old_typed
                     and (isinstance(old, cst.AnnAssign) or (isinstance(old, cst.Assign) and len(old.targets) == 1))
-                    and not self.references.has_conflict(other)
                 ):
-                    value = old.value if old.value is not None else new.value
-                    new.annotation.visit(self.references)
-                    if value is new.value and value is not None:
-                        value.visit(self.references)
-                    return [first.with_changes(body=[new.with_changes(value=value), *first.body[1:]])]
+                    fragment = new if old.value is None else new.annotation
+                    if not self.references.has_conflict(fragment):
+                        fragment.visit(self.references)
+                        value = old.value if old.value is not None else new.value
+                        return [first.with_changes(body=[new.with_changes(value=value), *first.body[1:]])]
             return base
         before = [s for s in base if isinstance(s, cst.FunctionDef)]
         after = [s for s in extra if isinstance(s, cst.FunctionDef) and any(_is_overload(d) for d in s.decorators)]
@@ -698,12 +756,8 @@ class _Merger:
             return extra
         return base
 
-    def _merge_suite(self, base: cst.BaseSuite | None, extra: cst.BaseSuite | None, *, has_bases: bool) -> cst.BaseSuite | None:
+    def _merge_suite(self, base: cst.BaseSuite, extra: cst.BaseSuite, *, has_bases: bool) -> cst.BaseSuite:
         """Merge corresponding guarded suites without changing the frozen suite shape."""
-        if base is None:
-            return extra
-        if extra is None:
-            return base
         base_body = _suite_body(base)
         merged = self.body(base_body, _suite_body(extra), has_bases=has_bases)
         if len(merged) == len(base_body) and all(old is new for old, new in zip(base_body, merged)):
@@ -718,15 +772,26 @@ class _Merger:
         body = self._merge_suite(base.body, extra.body, has_bases=has_bases)
         alternative = base.orelse
         if isinstance(base.orelse, cst.If) and isinstance(extra.orelse, cst.If):
-            if base.orelse.test.deep_equals(extra.orelse.test):
+            if base.orelse.test.deep_equals(extra.orelse.test) and not self.references.has_conflict(extra.orelse.test):
                 alternative = self._merge_if(base.orelse, extra.orelse, has_bases=has_bases)
-        elif base.orelse is not None and extra.orelse is not None:
-            if isinstance(base.orelse, cst.Else) and isinstance(extra.orelse, cst.Else):
-                merged_else = self._merge_suite(base.orelse.body, extra.orelse.body, has_bases=has_bases)
-                alternative = base.orelse.with_changes(body=merged_else)
-        elif base.orelse is None and extra.orelse is not None:
-            alternative = extra.orelse
-        return base.with_changes(body=body or base.body, orelse=alternative)
+        elif isinstance(base.orelse, cst.Else) and isinstance(extra.orelse, cst.Else):
+            merged_else = self._merge_suite(base.orelse.body, extra.orelse.body, has_bases=has_bases)
+            alternative = base.orelse.with_changes(body=merged_else)
+        return base.with_changes(body=body, orelse=alternative)
+
+    def _with_guarded_variants(self, base: list[_Statement], variants: Sequence[tuple[list[_Statement], _Guard]]) -> list[_Statement]:
+        """Use compatible guarded variants without redefining the frozen binding in their branches."""
+        result: list[_Statement] = base
+        for group, guard in variants:
+            test = _guard_test(guard)
+            if self.references.has_conflict(test):
+                continue
+            merged = self.group(base, group)
+            if len(merged) == len(base) and all(old is new for old, new in zip(base, merged)):
+                continue
+            test.visit(self.references)
+            result = [cst.If(test, cst.IndentedBlock(merged), cst.Else(cst.IndentedBlock(result)))]
+        return result
 
     def _merge_guarded_suite(self, suite: cst.BaseSuite, extra_groups: dict[str, list[_Statement]], *, has_bases: bool) -> cst.BaseSuite:
         """Enrich declarations inside a frozen guard without lifting them out of it."""
@@ -770,6 +835,7 @@ class _Merger:
         """
         base_groups = _by_name(base)
         extra_groups = _by_name(extra)
+        guarded_variants = _declarations(extra)
         imported = _imported_names(base)
         guarded_names = {name for name, _, guard in _declaration_groups(base) if guard}
 
@@ -786,6 +852,7 @@ class _Merger:
                         if index not in matched_conditionals
                         and isinstance(candidate, cst.If)
                         and statement.test.deep_equals(candidate.test)
+                        and not self.references.has_conflict(candidate.test)
                     ),
                     None,
                 )
@@ -794,19 +861,18 @@ class _Merger:
                 else:
                     matched_conditionals.add(match_index)
                     result.append(self._merge_if(statement, cst.ensure_type(extra[match_index], cst.If), has_bases=has_bases))
-            elif name is None or name not in extra_groups:
+            elif name is None or (name not in extra_groups and not any(guard for _, guard in guarded_variants.get(name, ()))):
                 result.append(statement)
             elif name not in done:
                 done.add(name)
-                result.extend(self.group(base_groups[name], extra_groups[name]))
+                group = self.group(base_groups[name], extra_groups[name]) if name in extra_groups else base_groups[name]
+                variants = [(other, guard) for other, guard in guarded_variants.get(name, ()) if guard]
+                result.extend(self._with_guarded_variants(group, variants))
 
         for name, group in extra_groups.items():
             if name in base_groups or name in imported or name in guarded_names:
                 continue
-            if any(self.references.has_conflict(statement) for statement in group):
-                continue
-            # an untyped method would hide the signature inherited from a base class
-            if any(isinstance(s, cst.FunctionDef) and _is_placeholder(s) and (has_bases or name == "__init__") for s in group):
+            if not self.can_add_group(name, group, has_bases=has_bases):
                 continue
             result.extend(group)
             for statement in group:
@@ -815,6 +881,14 @@ class _Merger:
             self._merge_guarded_if(statement, extra_groups, has_bases=has_bases) if isinstance(statement, cst.If) else statement
             for statement in result
         ]
+
+    def can_add_group(self, name: str, group: list[_Statement], *, has_bases: bool) -> bool:
+        """Skip missing groups with unresolved bindings or untyped inherited signatures."""
+        return not any(
+            self.references.has_conflict(statement)
+            or (isinstance(statement, cst.FunctionDef) and (has_bases or name == "__init__") and _is_placeholder(statement))
+            for statement in group
+        )
 
     def klass(self, base: cst.ClassDef, extra: cst.ClassDef) -> cst.ClassDef:
         """Merge class members and add typing bases only if no base or metaclass is declared."""
@@ -825,33 +899,26 @@ class _Merger:
                 arg.visit(self.references)
         base_body = _suite_body(base.body)
         extra_body = _suite_body(extra.body)
-        merged = self.body(base_body, extra_body, has_bases=bool(bases))
-        base_imports = list(_guarded_imports(base_body))
-        base_declarations = _declarations(merged)
-        declaration_names = set(_by_name(merged))
-        while True:
-            used = self.references.names.copy()
-            guarded = _select_imports(
-                extra_body,
-                used,
-                base_imports,
-                self.references.conflicts,
-                self.references.forms,
-                declaration_names,
-                base_declarations,
-                self,
-            )
-            for statement in guarded:
-                for condition in m.findall(statement, m.If()):
-                    cst.ensure_type(condition, cst.If).test.visit(self.references)
-                _visit_guarded_declarations([statement], self.references)
-            if self.references.names == used:
-                break
-        merged.extend(guarded)
+        nested = _Merger(base_body, extra_body, self.references)
+        merged = nested.body(base_body, extra_body, has_bases=bool(bases))
+        selected = nested.select_dependencies(merged, extra_body, has_bases=bool(bases))
+        _insert_dependencies(merged, selected, position=len(merged))
+        self.references.names.update(nested.references.names)
         if len(merged) == len(base_body) and all(a is b for a, b in zip(merged, base_body)):
             return base if bases is base.bases else base.with_changes(bases=bases)
         block = base.body if isinstance(base.body, cst.IndentedBlock) else cst.IndentedBlock(body=[])
         return base.with_changes(bases=bases, body=block.with_changes(body=merged))
+
+    def select_dependencies(self, base: Sequence[_Statement], extra: Sequence[_Statement], *, has_bases: bool = False) -> list[_Statement]:
+        """Select imports and guarded declarations together until no new names are needed."""
+        base_imports = list(_guarded_imports(base))
+        base_declarations = _declarations(base)
+        while True:
+            needed = self.references.names.copy()
+            selected = _select_imports(extra, needed, base_imports, base_declarations, self, has_bases=has_bases)
+            _visit_guarded_declarations(selected, self.references)
+            if self.references.names == needed:
+                return selected
 
 
 def _import_position(body: Sequence[cst.CSTNode]) -> int:
@@ -865,29 +932,33 @@ def _import_position(body: Sequence[cst.CSTNode]) -> int:
     return position
 
 
+def _insert_dependencies(body: list[_Statement], selected: list[_Statement], *, position: int) -> None:
+    """Insert copied imports before guards that may use them, leaving guarded dependencies intact."""
+    first_guard = next((index for index, statement in enumerate(body) if isinstance(statement, cst.If)), position)
+    imports_at = min(first_guard, position)
+    body[position:position] = [statement for statement in selected if isinstance(statement, cst.If)]
+    body[imports_at:imports_at] = [statement for statement in selected if not isinstance(statement, cst.If)]
+
+
 def _select_suite(
     suite: cst.BaseSuite,
     needed: set[str],
     base_imports: Sequence[tuple[str, tuple[str, ...], _Guard]],
-    conflicts: set[str],
-    forms: dict[str, str],
-    declaration_names: set[str],
     base_declarations: _Declarations,
     merger: _Merger,
     guard: _Guard,
+    *,
+    has_bases: bool,
 ) -> cst.BaseSuite | None:
-    """Filter a guarded suite to needed imports and declarations."""
+    """Filter a guarded suite to needed imports and eligible declarations."""
     body = _select_imports(
         _suite_body(suite),
         needed,
         base_imports,
-        conflicts,
-        forms,
-        declaration_names,
         base_declarations,
         merger,
         guard,
-        include_declarations=True,
+        has_bases=has_bases,
     )
     if not body:
         return None
@@ -900,27 +971,24 @@ def _select_if(
     node: cst.If,
     needed: set[str],
     base_imports: Sequence[tuple[str, tuple[str, ...], _Guard]],
-    conflicts: set[str],
-    forms: dict[str, str],
-    declaration_names: set[str],
     base_declarations: _Declarations,
     merger: _Merger,
-    guard: _Guard = (),
+    guard: _Guard,
+    *,
+    has_bases: bool,
 ) -> cst.If | None:
     """Keep needed imports and declarations under their original guards and branches."""
-    if _UsedNames(forms, conflicts).has_conflict(node.test):
+    if merger.references.has_conflict(node.test):
         return None
     condition = cst.Module([]).code_for_node(node.test)
     body = _select_suite(
         node.body,
         needed,
         base_imports,
-        conflicts,
-        forms,
-        declaration_names,
         base_declarations,
         merger,
         (*guard, (condition, True)),
+        has_bases=has_bases,
     )
     alternative = node.orelse
     if isinstance(alternative, cst.If):
@@ -928,24 +996,20 @@ def _select_if(
             alternative,
             needed,
             base_imports,
-            conflicts,
-            forms,
-            declaration_names,
             base_declarations,
             merger,
             (*guard, (condition, False)),
+            has_bases=has_bases,
         )
     elif alternative is not None:
         other_body = _select_suite(
             alternative.body,
             needed,
             base_imports,
-            conflicts,
-            forms,
-            declaration_names,
             base_declarations,
             merger,
             (*guard, (condition, False)),
+            has_bases=has_bases,
         )
         alternative = alternative.with_changes(body=other_body) if other_body is not None else None
     if body is None and alternative is None:
@@ -958,29 +1022,26 @@ def _select_imports(
     statements: Sequence[_Statement],
     needed: set[str],
     base_imports: Sequence[tuple[str, tuple[str, ...], _Guard]],
-    conflicts: set[str],
-    forms: dict[str, str],
-    declaration_names: set[str],
     base_declarations: _Declarations,
     merger: _Merger,
     guard: _Guard = (),
     *,
-    include_declarations: bool = False,
+    has_bases: bool,
 ) -> list[_Statement]:
     """Copy needed imports and guarded declarations without changing their conditions."""
     selected: list[_Statement] = []
+    groups = _by_name(statements) if guard else {}
+    done: set[str] = set()
     for statement in statements:
         if isinstance(statement, cst.If):
             if selected_guard := _select_if(
                 statement,
                 needed,
                 base_imports,
-                conflicts,
-                forms,
-                declaration_names,
                 base_declarations,
                 merger,
                 guard,
+                has_bases=has_bases,
             ):
                 selected.append(selected_guard)
         elif isinstance(statement, cst.SimpleStatementLine):
@@ -994,8 +1055,7 @@ def _select_imports(
                     alias
                     for alias in small.names
                     if _import_binding(alias) in needed
-                    and _import_binding(alias) not in declaration_names
-                    and _import_binding(alias) not in conflicts
+                    and _import_binding(alias) not in merger.references.conflicts
                     and not any(
                         binding == _import_binding(alias)
                         and identity == _import_identity(small, alias)
@@ -1013,46 +1073,24 @@ def _select_imports(
                         imports.append(small.with_changes(names=aliases))
             if imports:
                 selected.append(statement.with_changes(body=imports))
-            if include_declarations:
-                _select_declaration(statement, needed, guard, conflicts, forms, base_declarations, merger, selected)
-        elif include_declarations:
-            _select_declaration(statement, needed, guard, conflicts, forms, base_declarations, merger, selected)
+        name = _name_of(statement)
+        if name in groups and name not in done:
+            done.add(name)
+            group = groups[name]
+            if (
+                not any(_guards_overlap(path, guard) for _, path in base_declarations.get(name, ()))
+                and not any(binding == name and _guards_overlap(path, guard) for binding, _, path in base_imports)
+                and merger.can_add_group(name, group, has_bases=has_bases)
+            ):
+                selected.extend(group)
     return selected
-
-
-def _select_declaration(
-    statement: _Statement,
-    needed: set[str],
-    guard: _Guard,
-    conflicts: set[str],
-    forms: dict[str, str],
-    base_declarations: _Declarations,
-    merger: _Merger,
-    selected: list[_Statement],
-) -> None:
-    """Keep a guarded declaration when needed, merging any applicable frozen declaration."""
-    name = _name_of(statement)
-    if name is None:
-        return
-    declarations = base_declarations.get(name, [])
-    matching = [group for group, base_guard in declarations if _guard_covers(base_guard, guard)]
-    if any(base_guard == guard for _, base_guard in declarations):
-        return
-    if name not in needed and not matching:
-        return
-    if matching:
-        merged = merger.group(matching[0], [statement])
-        if len(merged) == len(matching[0]) and all(old is new for old, new in zip(matching[0], merged)):
-            return
-        selected.extend(merged)
-    elif not _UsedNames(forms, conflicts).has_conflict(statement):
-        selected.append(statement)
 
 
 def _visit_guarded_declarations(statements: Sequence[_Statement], references: _UsedNames) -> None:
     """Collect references only from selected declarations, not from copied import paths."""
     for statement in statements:
         if isinstance(statement, cst.If):
+            statement.test.visit(references)
             _visit_guarded_declarations(_suite_body(statement.body), references)
             if isinstance(statement.orelse, cst.If):
                 _visit_guarded_declarations([statement.orelse], references)
@@ -1070,40 +1108,19 @@ def merge_sources(base_source: str, extra_source: str) -> str:
     """
     extra = cst.parse_module(extra_source)
     base = _upgrade_reexports(cst.parse_module(base_source), extra)
-    conflicts = _import_conflicts(base.body, extra.body)
-    merger = _Merger(extra.body, conflicts)
+    merger = _Merger(base.body, extra.body)
     body = merger.body(base.body, extra.body)
 
     for node in _imports(extra.body):
         if not isinstance(node.names, cst.ImportStar):
             for alias in node.names:
-                if alias.evaluated_alias == alias.evaluated_name and _import_binding(alias) not in conflicts:
+                if alias.evaluated_alias == alias.evaluated_name and _import_binding(alias) not in merger.references.conflicts:
                     merger.references.names.add(alias.evaluated_name)
 
-    base_imports = list(_guarded_imports(base.body))
-    bound_declarations = set(_by_name(body))
-    base_declarations = _declarations(body)
-    while True:
-        used = merger.references.names.copy()
-        imports = _select_imports(
-            extra.body,
-            used,
-            base_imports,
-            conflicts,
-            merger.references.forms,
-            bound_declarations,
-            base_declarations,
-            merger,
-        )
-        for statement in imports:
-            for guard in m.findall(statement, m.If()):
-                cst.ensure_type(guard, cst.If).test.visit(merger.references)
-            _visit_guarded_declarations([statement], merger.references)
-        if merger.references.names == used:
-            break
+    imports = merger.select_dependencies(body, extra.body)
 
     position = next((i + 1 for i in range(len(body) - 1, -1, -1) if any(_imports([body[i]]))), _import_position(body))
-    body[position:position] = imports
+    _insert_dependencies(body, imports, position=position)
     return base.with_changes(body=body).code
 
 

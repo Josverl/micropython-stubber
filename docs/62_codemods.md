@@ -40,6 +40,11 @@ Instead of overwriting it, the publisher merges the two (`stubber.publish.merge_
 The frozen stub describes the actual source and stays the base; the merged stub only adds type annotations,
 compatible overloads, missing typing bases and missing declarations.
 
+Conditional declarations keep their guards. When a compatible guarded
+signature or overload set enriches an unconditional frozen declaration, the
+frozen declaration remains the fallback outside that guard. An enrichment is
+skipped if its imports or helper types would resolve to different bindings.
+
 #### Annotations guessed from defaults
 
 Frozen sources are often unannotated, so the generated frozen stub guesses a type from the default value,

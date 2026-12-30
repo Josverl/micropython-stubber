@@ -235,6 +235,13 @@ type _ModernPins = list["Pin"]
     assert 'type _ModernPins = list["Pin"]' in result
 
 
+def test_enriched_type_alias_collects_imports_from_its_quoted_initializer():
+    frozen = "Pins: Incomplete\n"
+    merged = 'from machine import Pin\nfrom typing import TypeAlias\nPins: TypeAlias = list["Pin"]\n'
+
+    assert merge_sources(frozen, merged) == merged
+
+
 def test_guarded_declarations_and_their_dependencies_keep_original_branches():
     frozen = "def scan(helper): ...\n"
     merged = """\
@@ -359,6 +366,34 @@ def update(value: str): ...
     assert "def update(value: str): ..." in result
 
 
+def test_frozen_declaration_cannot_supply_an_unrelated_imported_type():
+    frozen = "class Pin: ...\ndef scan(pin, count): ...\n"
+    merged = "from machine import Pin\ndef scan(pin: Pin, count: int): ...\n"
+
+    assert merge_sources(frozen, merged) == "class Pin: ...\ndef scan(pin, count: int): ...\n"
+
+
+@pytest.mark.parametrize("frozen_binding", ["from legacy import Pin", "class Pin: ..."])
+def test_conflict_in_a_transitive_type_dependency_blocks_only_that_annotation(frozen_binding: str):
+    frozen = f"{frozen_binding}\ndef scan(pins, count): ...\n"
+    merged = """\
+from machine import Pin
+from typing import TypeAlias
+_Pins: TypeAlias = list["Pin"]
+_Groups: TypeAlias = list[_Pins]
+def scan(pins: _Groups, count: int): ...
+"""
+
+    assert merge_sources(frozen, merged) == f"{frozen_binding}\ndef scan(pins, count: int): ...\n"
+
+
+def test_conflict_in_an_import_guard_blocks_types_that_need_that_import():
+    frozen = "from legacy import FLAG\ndef scan(pin): ...\n"
+    merged = "from config import FLAG\nif FLAG:\n    from machine import Pin\ndef scan(pin: Pin): ...\n"
+
+    assert merge_sources(frozen, merged) == frozen
+
+
 def test_guarded_alternate_imports_with_matching_identities_are_not_conflicts():
     frozen = """\
 if sys.platform == "a":
@@ -421,8 +456,8 @@ if TYPE_CHECKING:
     result = merge_sources(frozen, merged)
 
     assert result.count("def scan(") == 2
-    assert "def scan(value): ..." in result
     assert "if TYPE_CHECKING:\n    def scan(value: int): ..." in result
+    assert "else:\n    def scan(value): ..." in result
 
 
 def test_matching_guarded_declarations_merge_in_place():
@@ -441,6 +476,94 @@ if TYPE_CHECKING:
 
     assert result.count("def scan(") == 1
     assert "if TYPE_CHECKING:\n    def scan(value: int): ..." in result
+
+
+def test_identical_guard_text_does_not_match_a_different_frozen_binding():
+    frozen = "from legacy import FLAG\nif FLAG:\n    def scan(value): ...\n"
+    merged = "from config import FLAG\nif FLAG:\n    def scan(value: int): ...\n"
+
+    assert merge_sources(frozen, merged) == frozen
+
+
+@pytest.mark.parametrize("alternative", ["else", "elif EXTRA"])
+def test_added_guard_branch_keeps_guard_and_annotation_imports(alternative: str):
+    frozen = "if FLAG:\n    def scan(): ...\n"
+    merged = f"""\
+from machine import Pin
+from config import EXTRA
+if FLAG:
+    def scan(): ...
+{alternative}:
+    def update(pin: Pin): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "from machine import Pin\n" in result
+    assert ("from config import EXTRA\n" in result) == (alternative == "elif EXTRA")
+    assert f"{alternative}:\n    def update(pin: Pin): ..." in result
+    assert result.count("def update(") == 1
+
+
+def test_missing_guarded_apis_follow_frozen_method_rules():
+    frozen = "class Device(Base):\n    status: int\n"
+    merged = """\
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    def public_api() -> int: ...
+class Device(Base):
+    if TYPE_CHECKING:
+        def update(self, value: int) -> None: ...
+        def __init__(self, *args, **kwargs): ...
+        def read(self, *args, **kwargs): ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    assert "from typing import TYPE_CHECKING\n" in result
+    assert "\nif TYPE_CHECKING:\n    def public_api() -> int: ..." in result
+    assert "class Device(Base):\n    status: int\n    if TYPE_CHECKING:\n        def update(self, value: int) -> None: ..." in result
+    assert "def __init__(" not in result
+    assert "def read(" not in result
+
+
+@pytest.mark.parametrize("default", ["", " = 1"])
+def test_guarded_overloads_are_checked_and_copied_as_a_group(default: str):
+    frozen = "def scan(value, retry: int = 1) -> int: ...\n"
+    merged = f"""\
+from typing import TYPE_CHECKING, overload
+if TYPE_CHECKING:
+    @overload
+    def scan(value: int, retry: int = 1) -> int: ...
+    @overload
+    def scan(value: str, retry: int{default}) -> int: ...
+"""
+
+    result = merge_sources(frozen, merged)
+
+    if default:
+        assert result.count("def scan(") == 3
+        assert (
+            f"""\
+if TYPE_CHECKING:
+    @overload
+    def scan(value: int, retry: int = 1) -> int: ...
+    @overload
+    def scan(value: str, retry: int{default}) -> int: ..."""
+            in result
+        )
+        assert "else:\n    def scan(value, retry: int = 1) -> int: ..." in result
+    else:
+        assert result == frozen
+
+
+def test_new_guard_import_is_inserted_before_the_guard():
+    frozen = "def scan(value): ...\nif FLAG:\n    from legacy import Pin\n"
+    merged = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    def scan(value: int): ...\n"
+
+    result = merge_sources(frozen, merged)
+
+    assert result.index("from typing import TYPE_CHECKING") < result.index("if TYPE_CHECKING:")
 
 
 def test_unguarded_extra_enriches_frozen_guarded_declaration_without_lifting_it():
@@ -473,8 +596,8 @@ class Device:
     result = merge_sources(frozen, merged)
 
     assert result.count("def read(") == 2
-    assert "def read(self): ..." in result
     assert "if TYPE_CHECKING:\n        def read(self) -> int: ..." in result
+    assert "else:\n        def read(self): ..." in result
 
 
 def test_imports_keep_their_guards_and_re_exports():
