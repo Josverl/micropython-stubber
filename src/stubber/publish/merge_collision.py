@@ -36,6 +36,12 @@ from stubber.codemod.merge_docstub import is_mp_available_decorator
 # - a new untyped variadic method is not added to a class with bases, and no such `__init__`
 #   is added, because it would hide the inherited signature. Marked methods are added.
 # - a new untyped module function is added: there is nothing to hide.
+#
+# Annotations guessed from defaults
+#
+# Frozen stubs of unannotated sources get annotations guessed from the default value, such as
+# `timing: int = 1` or `pin: Incomplete | None = None`. These are not part of the source contract,
+# so a union that still accepts the guessed type, such as `int | tuple[int, int]`, replaces them.
 
 _VAGUE = {"Incomplete", "Any"}
 _TYPING_MODULES = {"typing", "typing_extensions"}
@@ -83,12 +89,52 @@ def _is_placeholder(func: cst.FunctionDef) -> bool:
     return _is_variadic_only(func) and not _is_intentional(func) and not any(p and _is_typed(p.annotation) for p in _variadics(func.params))
 
 
+def _union_members(node: cst.BaseExpression) -> set[str]:
+    """Return the source code of each member of a `|`, `Union` or `Optional` annotation."""
+    if isinstance(node, cst.BinaryOperation) and isinstance(node.operator, cst.BitOr):
+        return _union_members(node.left) | _union_members(node.right)
+    if isinstance(node, cst.Subscript):
+        name = (get_full_name_for_node(node.value) or "").rsplit(".", 1)[-1]
+        if name in {"Union", "Optional"}:
+            members = {"None"} if name == "Optional" else set()
+            for element in node.slice:
+                if isinstance(element.slice, cst.Index):
+                    members |= _union_members(element.slice.value)
+            return members
+    return {cst.Module([]).code_for_node(node)}
+
+
+def _default_type(default: cst.BaseExpression) -> str | None:
+    """Name the type that stubgen guesses for a parameter with this default value."""
+    if isinstance(default, cst.UnaryOperation) and isinstance(default.operator, cst.Minus):
+        default = default.expression
+    if isinstance(default, cst.Integer):
+        return "int"
+    if isinstance(default, cst.Float):
+        return "float"
+    if isinstance(default, cst.SimpleString):
+        return "bytes" if "b" in default.prefix.lower() else "str"
+    if isinstance(default, cst.Name):
+        return {"True": "bool", "False": "bool", "None": "None"}.get(default.value)
+    return None
+
+
+def _widens_guess(base: cst.Param, extra: cst.Annotation) -> bool:
+    """Check whether `extra` is a union that widens an annotation guessed from the default."""
+    if base.annotation is None or base.default is None:
+        return False
+    guess = _default_type(base.default)
+    old = _union_members(base.annotation.annotation)
+    new = _union_members(extra.annotation)
+    return guess in old and old - _VAGUE == {guess} and guess in new and len(new) > 1 and old != new
+
+
 def _enrich_param(base: cst.Param, extra: cst.Param | None, references: _UsedNames) -> cst.Param:
-    """Fill a missing or placeholder annotation and record the names it uses."""
+    """Fill a missing, placeholder or guessed annotation and record the names it uses."""
     if (
         extra is not None
         and _is_typed(extra.annotation)
-        and not _is_typed(base.annotation)
+        and (not _is_typed(base.annotation) or _widens_guess(base, extra.annotation))
         and not references.has_conflict(extra.annotation)
     ):
         extra.annotation.visit(references)
