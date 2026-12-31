@@ -502,6 +502,13 @@ PARAM_FIXES = [
         "duration, data=True",
         "duration, data:Union[bool,int]=True",
     ),
+    # RMTRX arguments are keyword-only and pin is required by the firmware.
+    Fix(
+        "pin=None, num_symbols=64, min_ns, max_ns, resolution_hz",
+        "*, pin, num_symbols=64, min_ns, max_ns, resolution_hz",
+        name="RMTRX.__init__",
+        module="esp32",
+    ),
     # --------------------------------------------------------------------
     # machine
     # machine.PWM

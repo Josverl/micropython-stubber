@@ -1,20 +1,23 @@
 # others
+import ast
 import json
 import subprocess
 from pathlib import Path
 from typing import Dict, List
 
+import libcst as cst
 import mpflash.basicgit as git
 import pytest
 from helpers import read_stub
 
 pytestmark = [pytest.mark.stubber, pytest.mark.doc_stubs]
 
+from stubber.codemod.enrich import enrich_file
 from stubber.rst.lookup import TYPING_IMPORT
 from stubber.rst.reader import RSTWriter
 
 # SOT
-from stubber.stubs_from_docs import generate_from_rst
+from stubber.stubs_from_docs import generate_from_rst, make_docstub
 
 XFAIL_DOCFIX = True  # True to not fail on missing doc fixes
 
@@ -244,6 +247,66 @@ def test_fix_param(param_in, expected):
     r = RSTWriter()
     result = r.fix_parameters(param_in)
     assert result == expected
+
+
+def test_rmtrx_docstub_has_valid_keyword_only_constructor(tmp_path):
+    source = tmp_path / "esp32.rst"
+    source.write_text(
+        ".. class:: RMTRX(pin=None, num_symbols=64, min_ns, max_ns, resolution_hz, "
+        "soft_min_len=0, soft_max_len=0x7fffffff, soft_min_ns=0, soft_max_ns=0x7fffffff)\n",
+        encoding="utf-8",
+    )
+    make_docstub(source, tmp_path / "out", "v1.30.0", "v1.30.0", ".pyi", clean_rst=True)
+    stub = (tmp_path / "out" / "esp32" / "__init__.pyi").read_text(encoding="utf-8")
+    cst.parse_module(stub)
+    module = ast.parse(stub)
+    cls = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "RMTRX")
+    constructor = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__")
+    assert [arg.arg for arg in constructor.args.args] == ["self"]
+    assert [arg.arg for arg in constructor.args.kwonlyargs] == [
+        "pin",
+        "num_symbols",
+        "min_ns",
+        "max_ns",
+        "resolution_hz",
+        "soft_min_len",
+        "soft_max_len",
+        "soft_min_ns",
+        "soft_max_ns",
+    ]
+    assert [default is None for default in constructor.args.kw_defaults] == [
+        True,
+        False,
+        True,
+        True,
+        True,
+        False,
+        False,
+        False,
+        False,
+    ]
+
+    reference = tmp_path / "reference.pyi"
+    reference.write_text(
+        "class RMTRX:\n"
+        "    def __init__(self, *, pin: int, num_symbols: int = 64, min_ns: int, max_ns: int, "
+        "resolution_hz: int, soft_min_len: int = 0, soft_max_len: int = 0x7fffffff, "
+        "soft_min_ns: int = 0, soft_max_ns: int = 0x7fffffff) -> None: ...\n",
+        encoding="utf-8",
+    )
+    target = tmp_path / "out" / "esp32" / "__init__.pyi"
+    list(enrich_file(reference, target, write_back=True, copy_params=True, copy_returns=True))
+    enriched = target.read_text(encoding="utf-8")
+    cst.parse_module(enriched)
+    assert "pin: int" in enriched
+
+
+@pytest.mark.parametrize(("module", "name"), [("other", "RMTRX.__init__"), ("esp32", "Other.__init__")])
+def test_rmtrx_parameter_fix_is_scoped(module, name):
+    parser = RSTWriter()
+    parser.current_module = module
+    params = "pin=None, num_symbols=64, min_ns, max_ns, resolution_hz)"
+    assert parser.fix_parameters(params, name) == params
 
 
 def test_import_typing():
