@@ -1369,8 +1369,8 @@ test = [
     { name = "mock" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "pytest-ctrf-report" },
     { name = "pytest-github-actions-annotate-failures" },
-    { name = "pytest-json-report" },
     { name = "pytest-metadata" },
     { name = "pytest-mock" },
 ]
@@ -1433,8 +1433,8 @@ test = [
     { name = "mock", specifier = ">=4.0.3,<5.0.0" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
+    { name = "pytest-ctrf-report", specifier = ">=0.1.6" },
     { name = "pytest-github-actions-annotate-failures", specifier = ">=0.1.7,<0.3.0" },
-    { name = "pytest-json-report", specifier = ">=1.5.0,<2.0.0" },
     { name = "pytest-metadata", specifier = ">=2.0.2,<4.0.0" },
     { name = "pytest-mock", specifier = ">=3.10.0,<4.0.0" },
 ]
@@ -2067,6 +2067,18 @@ wheels = [
 ]
 
 [[package]]
+name = "pytest-ctrf-report"
+version = "0.1.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pytest" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/11/ac/c760f80689549aca1b4bd877d4908f0bcabaee9d53f95cc5cbd69da20636/pytest_ctrf_report-0.1.6.tar.gz", hash = "sha256:33305d5098a23a209b88f994e1cde42c913761d0ecdfb342ca65304d124d7b3c", size = 23978, upload-time = "2027-01-02T12:00:45.263Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7c/ac/4c012856dfb3fdef1578a9e435ef0b2bdf7a56133e1475772c473d52f265/pytest_ctrf_report-0.1.6-py3-none-any.whl", hash = "sha256:b15bf04267e80a10191a2df9dafca7fb06ab9b80d097b12e9f7881812520bf4d", size = 17118, upload-time = "2027-01-02T12:00:44.012Z" },
+]
+
+[[package]]
 name = "pytest-github-actions-annotate-failures"
 version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2076,19 +2088,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a8/d6/76d074e1e4d78c5144397e6061af29bcc218dbf19bb64b39e5c296bf42f1/pytest-github-actions-annotate-failures-0.2.0.tar.gz", hash = "sha256:844ab626d389496e44f960b42f0a72cce29ae06d363426d17ea9ae1b4bef2288", size = 9450, upload-time = "2023-05-04T11:05:17.08Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/eb/86/9ffd9f10a7ba7387ce4ef4362505d739a48dd988051b41d255eb7f102c17/pytest_github_actions_annotate_failures-0.2.0-py3-none-any.whl", hash = "sha256:8bcef65fed503faaa0524b59cfeccc8995130972dd7b008d64193cc41b9cde85", size = 5496, upload-time = "2023-05-04T11:05:15.92Z" },
-]
-
-[[package]]
-name = "pytest-json-report"
-version = "1.5.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pytest" },
-    { name = "pytest-metadata" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/4f/d3/765dae9712fcd68d820338908c1337e077d5fdadccd5cacf95b9b0bea278/pytest-json-report-1.5.0.tar.gz", hash = "sha256:2dde3c647851a19b5f3700729e8310a6e66efb2077d674f27ddea3d34dc615de", size = 21241, upload-time = "2022-03-15T21:03:10.2Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/81/35/d07400c715bf8a88aa0c1ee9c9eb6050ca7fe5b39981f0eea773feeb0681/pytest_json_report-1.5.0-py3-none-any.whl", hash = "sha256:9897b68c910b12a2e48dd849f9a284b2c79a732a8a9cb398452ddd23d3c8c325", size = 13222, upload-time = "2022-03-15T21:03:08.65Z" },
 ]
 
 [[package]]
